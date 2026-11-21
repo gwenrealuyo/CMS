@@ -25,7 +25,7 @@ interface ClusterCardProps {
   onHardDelete?: () => void;
   /** When false, cluster actions menu is view-only. Default true. */
   canManageCluster?: boolean;
-  /** When false, Mark Inactive / hard delete are hidden (assistants). */
+  /** When false, Mark Inactive / hard delete are hidden (senior oversight+ only). */
   canDeactivateCluster?: boolean;
 }
 

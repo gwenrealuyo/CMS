@@ -355,8 +355,7 @@ class ClusterSerializer(serializers.ModelSerializer):
         may_edit_leadership = self._user_may_edit_cluster_leadership()
         leadership_errors = {}
 
-        # Assistants (and other non-leadership actors) cannot change leadership
-        # fields or deactivate the cluster.
+        # Assistants (and other non-leadership actors) cannot change leadership fields.
         if self.instance is not None and not may_edit_leadership:
             if "coordinator" in attrs:
                 new_coord = attrs.get("coordinator")
@@ -374,14 +373,27 @@ class ClusterSerializer(serializers.ModelSerializer):
                 leadership_errors["reporter_ids"] = (
                     "Only the cluster coordinator (or higher) can change reporters."
                 )
-            if "is_active" in attrs and attrs["is_active"] is False:
-                if self.instance.is_active:
-                    leadership_errors["is_active"] = (
-                        "Only the cluster coordinator (or higher) can mark a "
-                        "cluster inactive."
-                    )
             if leadership_errors:
                 raise serializers.ValidationError(leadership_errors)
+
+        # Deactivate requires senior oversight (not named cluster coordinator).
+        if (
+            self.instance is not None
+            and "is_active" in attrs
+            and attrs["is_active"] is False
+            and self.instance.is_active
+        ):
+            from apps.clusters.permissions import user_can_deactivate_cluster
+
+            if not user_can_deactivate_cluster(user, self.instance):
+                raise serializers.ValidationError(
+                    {
+                        "is_active": (
+                            "Only a senior coordinator (or higher) can mark a "
+                            "cluster inactive."
+                        )
+                    }
+                )
 
         reporter_ids = self._parse_person_id_list("reporter_ids")
         assistant_ids = self._parse_person_id_list("assistant_ids")

@@ -185,7 +185,7 @@ export function userCanAttemptClusterWeeklyReportMutation(
 }
 
 /**
- * Named coordinator (or admin/pastor/senior) — leadership fields + deactivate/delete.
+ * Named coordinator (or admin/pastor/senior) — leadership fields.
  * Mirrors backend `user_can_edit_cluster_leadership` with privileged bypass.
  */
 export function userCanManageCluster(
@@ -205,6 +205,22 @@ export function userCanManageClusterLeadership(
   auth: ManageClusterAuth,
 ): boolean {
   return userCanManageCluster(cluster, auth);
+}
+
+/**
+ * Mark cluster inactive: admin, pastor, or cluster senior/oversight only.
+ * Named cluster coordinators cannot deactivate.
+ * Mirrors backend `user_can_deactivate_cluster`.
+ */
+export function userCanDeactivateCluster(
+  cluster: Cluster,
+  auth: ManageClusterAuth,
+): boolean {
+  const { userId, role } = auth;
+  if (!userId) return false;
+  if (!cluster) return false;
+  if (role === "ADMIN" || role === "PASTOR") return true;
+  return hasClusterOversight(auth);
 }
 
 /**

@@ -12,6 +12,7 @@ from apps.clusters.permissions import (
     is_cluster_reporter_only,
     is_non_senior_cluster_assistant,
     user_assists_cluster,
+    user_can_deactivate_cluster,
     user_can_edit_cluster_leadership,
     user_can_operate_cluster,
     user_manages_cluster,
@@ -120,6 +121,7 @@ class ClusterAssistantCoordinatorTests(APITestCase):
         self.assertFalse(user_assists_cluster(self.coord, self.cluster))
         self.assertTrue(user_can_operate_cluster(self.coord, self.cluster))
         self.assertTrue(user_can_edit_cluster_leadership(self.coord, self.cluster))
+        self.assertFalse(user_can_deactivate_cluster(self.coord, self.cluster))
 
         self.assertFalse(user_manages_cluster(self.assistant, self.cluster))
         self.assertTrue(user_assists_cluster(self.assistant, self.cluster))
@@ -127,6 +129,7 @@ class ClusterAssistantCoordinatorTests(APITestCase):
         self.assertFalse(
             user_can_edit_cluster_leadership(self.assistant, self.cluster)
         )
+        self.assertFalse(user_can_deactivate_cluster(self.assistant, self.cluster))
         self.assertTrue(is_non_senior_cluster_assistant(self.assistant))
         self.assertFalse(is_cluster_reporter_only(self.assistant))
         self.assertTrue(is_cluster_reporter_only(self.reporter))
@@ -171,6 +174,34 @@ class ClusterAssistantCoordinatorTests(APITestCase):
         self.assertIn("is_active", details)
         self.cluster.refresh_from_db()
         self.assertTrue(self.cluster.is_active)
+
+    def test_coordinator_cannot_deactivate_cluster(self):
+        response = self._patch(self.coord, {"is_active": False})
+        self.assertEqual(response.status_code, 400, response.data)
+        details = response.data.get("details") or response.data
+        self.assertIn("is_active", details)
+        self.cluster.refresh_from_db()
+        self.assertTrue(self.cluster.is_active)
+
+    def test_pastor_can_deactivate_cluster(self):
+        pastor = Person.objects.create_user(
+            username="clustpastor",
+            password="pass12345",
+            first_name="Pastor",
+            last_name="Lead",
+            role="PASTOR",
+            status="ACTIVE",
+            branch=self.branch,
+            water_baptism_date=date(2020, 1, 1),
+        )
+        self.assertTrue(user_can_deactivate_cluster(pastor, self.cluster))
+        response = self._patch(pastor, {"is_active": False})
+        self.assertEqual(response.status_code, 200, response.data)
+        self.cluster.refresh_from_db()
+        self.assertFalse(self.cluster.is_active)
+        # Restore for later tests in this class.
+        self.cluster.is_active = True
+        self.cluster.save(update_fields=["is_active"])
 
     def test_coordinator_can_set_assistants(self):
         response = self._patch(

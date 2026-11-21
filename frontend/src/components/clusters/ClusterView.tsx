@@ -187,7 +187,7 @@ interface ClusterViewProps {
   showSubmitReportButton?: boolean;
   /** When false, hides Edit and Assign Members (day-to-day ops). */
   canManageCluster?: boolean;
-  /** When false, hides Mark Inactive / hard delete (named coordinator+ only). */
+  /** When false, hides Mark Inactive / hard delete (senior oversight+ only). */
   canDeactivateCluster?: boolean;
   onPersonStatusChanged?: (person: Person) => void;
 }

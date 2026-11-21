@@ -350,7 +350,7 @@ def user_can_operate_cluster(user, cluster) -> bool:
 
 
 def user_can_edit_cluster_leadership(user, cluster) -> bool:
-    """Who may change coordinator / assistants / reporters / deactivate."""
+    """Who may change coordinator / assistants / reporters."""
     if not getattr(user, "is_authenticated", False):
         return False
     if getattr(user, "role", None) in ("ADMIN", "PASTOR"):
@@ -358,6 +358,20 @@ def user_can_edit_cluster_leadership(user, cluster) -> bool:
     if cluster_oversight_covers(user, cluster):
         return True
     return user_manages_cluster(user, cluster)
+
+
+def user_can_deactivate_cluster(user, cluster) -> bool:
+    """Who may mark a cluster inactive: admin, pastor, or cluster senior/oversight.
+
+    Named cluster coordinators cannot deactivate.
+    """
+    if not getattr(user, "is_authenticated", False):
+        return False
+    if cluster is None:
+        return False
+    if getattr(user, "role", None) in ("ADMIN", "PASTOR"):
+        return True
+    return cluster_oversight_covers(user, cluster)
 
 
 def user_can_submit_cluster_report(user, cluster) -> bool:

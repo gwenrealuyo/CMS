@@ -53,6 +53,7 @@ import { FilterCondition } from "@/src/components/people/FilterBar";
 import { useAuth } from "@/src/contexts/AuthContext";
 import {
   userCanManageCluster,
+  userCanDeactivateCluster,
   userCanOperateCluster,
   clustersForReportSubmission,
   isClusterReporterOnly,
@@ -624,9 +625,9 @@ export default function ClustersPageView({
     const operateCluster =
       !!currentViewCluster &&
       userCanOperateCluster(currentViewCluster as Cluster, clusterAuthCtx);
-    const manageLeadership =
+    const canDeactivateViewCluster =
       !!currentViewCluster &&
-      userCanManageCluster(currentViewCluster as Cluster, clusterAuthCtx);
+      userCanDeactivateCluster(currentViewCluster as Cluster, clusterAuthCtx);
     const editClusterLeadership =
       !currentEditCluster ||
       userCanManageCluster(currentEditCluster as Cluster, clusterAuthCtx);
@@ -675,7 +676,7 @@ export default function ClustersPageView({
           showTopHeader={!isPanel}
           showSubmitReportButton={!hasClusterModuleWideAccess && operateCluster}
           canManageCluster={operateCluster}
-          canDeactivateCluster={manageLeadership}
+          canDeactivateCluster={canDeactivateViewCluster}
           onPersonStatusChanged={(person) =>
             onPersonStatusChanged?.(person, Number(currentViewCluster.id))
           }
@@ -1680,7 +1681,7 @@ export default function ClustersPageView({
                                         c as Cluster,
                                         clusterAuthCtx,
                                       )}
-                                      showDelete={userCanManageCluster(
+                                      showDelete={userCanDeactivateCluster(
                                         c as Cluster,
                                         clusterAuthCtx,
                                       )}
@@ -1721,7 +1722,7 @@ export default function ClustersPageView({
                             c as Cluster,
                             clusterAuthCtx,
                           )}
-                          canDeactivateCluster={userCanManageCluster(
+                          canDeactivateCluster={userCanDeactivateCluster(
                             c as Cluster,
                             clusterAuthCtx,
                           )}
@@ -2027,7 +2028,7 @@ export default function ClustersPageView({
                 clusterOverPerson as Cluster,
                 clusterAuthCtx,
               )}
-              canDeactivateCluster={userCanManageCluster(
+              canDeactivateCluster={userCanDeactivateCluster(
                 clusterOverPerson as Cluster,
                 clusterAuthCtx,
               )}

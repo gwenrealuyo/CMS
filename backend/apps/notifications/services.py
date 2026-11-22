@@ -184,7 +184,7 @@ def _build_event_booking_pending(user) -> List[NotificationItem]:
                 occurred_at=_aware_dt(event.created_at),
             )
         )
-        return items
+    return items
 
 
 def _build_equipment_booking_pending(user) -> List[NotificationItem]:

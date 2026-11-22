@@ -67,6 +67,16 @@ import {
   Ministry,
   MinistryMember,
   MinistryCreateInput,
+  DutyAssignment,
+  DutyAssignmentInput,
+  DutyAvailabilityRow,
+  DutySwapApproveResponse,
+  DutySwapRequest,
+  GenerateDutiesInput,
+  MemberBlackout,
+  MemberBlackoutInput,
+  MinistryDuty,
+  MinistryDutyInput,
 } from "@/src/types/ministry";
 import {
   SundaySchoolCategory,
@@ -1875,6 +1885,96 @@ export const ministryMembersApi = {
   update: (id: number | string, data: Partial<MinistryMember>) =>
     api.put<MinistryMember>(`/ministries/members/${id}/`, data),
   delete: (id: number | string) => api.delete(`/ministries/members/${id}/`),
+};
+
+export const ministryDutiesApi = {
+  list: (params?: {
+    ministry?: number | string;
+    event?: number | string;
+    date_from?: string;
+    date_to?: string;
+  }) => api.get<MinistryDuty[]>("/ministries/duties/", { params }),
+  retrieve: (id: number | string) =>
+    api.get<MinistryDuty>(`/ministries/duties/${id}/`),
+  create: (data: MinistryDutyInput) =>
+    api.post<MinistryDuty>("/ministries/duties/", data),
+  patch: (id: number | string, data: Partial<MinistryDutyInput>) =>
+    api.patch<MinistryDuty>(`/ministries/duties/${id}/`, data),
+  delete: (id: number | string) => api.delete(`/ministries/duties/${id}/`),
+  generate: (data: GenerateDutiesInput) =>
+    api.post<{ created: number; duties: MinistryDuty[] }>(
+      "/ministries/duties/generate/",
+      data,
+    ),
+  availability: (id: number | string) =>
+    api.get<DutyAvailabilityRow[]>(`/ministries/duties/${id}/availability/`),
+};
+
+export const dutyAssignmentsApi = {
+  list: (params?: { duty?: number | string; member?: number | string }) =>
+    api.get<DutyAssignment[]>("/ministries/duty-assignments/", { params }),
+  create: (data: DutyAssignmentInput) =>
+    api.post<DutyAssignment>("/ministries/duty-assignments/", data),
+  patch: (id: number | string, data: Partial<DutyAssignment>) =>
+    api.patch<DutyAssignment>(`/ministries/duty-assignments/${id}/`, data),
+  delete: (id: number | string) =>
+    api.delete(`/ministries/duty-assignments/${id}/`),
+  respond: (
+    id: number | string,
+    data: { status: "accepted" | "declined"; note?: string },
+  ) =>
+    api.post<DutyAssignment>(
+      `/ministries/duty-assignments/${id}/respond/`,
+      data,
+    ),
+};
+
+export const myScheduleApi = {
+  list: (params?: { include_past?: boolean; status?: string }) =>
+    api.get<DutyAssignment[]>("/ministries/my-schedule/", {
+      params: {
+        ...params,
+        include_past: params?.include_past ? 1 : undefined,
+      },
+    }),
+};
+
+export const memberBlackoutsApi = {
+  list: (params?: { member?: number | string; upcoming?: boolean }) =>
+    api.get<MemberBlackout[]>("/ministries/blackouts/", {
+      params: {
+        ...params,
+        upcoming: params?.upcoming ? 1 : undefined,
+      },
+    }),
+  create: (data: MemberBlackoutInput) =>
+    api.post<MemberBlackout>("/ministries/blackouts/", data),
+  delete: (id: number | string) => api.delete(`/ministries/blackouts/${id}/`),
+};
+
+export const dutySwapRequestsApi = {
+  list: (params?: { status?: string; ministry?: number | string }) =>
+    api.get<DutySwapRequest[]>("/ministries/swap-requests/", { params }),
+  create: (data: {
+    assignment: number;
+    proposed_replacement_id?: number | null;
+    reason?: string;
+  }) => api.post<DutySwapRequest>("/ministries/swap-requests/", data),
+  approve: (
+    id: number | string,
+    data?: { replacement_id?: number; review_note?: string },
+  ) =>
+    api.post<DutySwapApproveResponse>(
+      `/ministries/swap-requests/${id}/approve/`,
+      data ?? {},
+    ),
+  reject: (id: number | string, data?: { review_note?: string }) =>
+    api.post<DutySwapRequest>(
+      `/ministries/swap-requests/${id}/reject/`,
+      data ?? {},
+    ),
+  cancel: (id: number | string) =>
+    api.post<DutySwapRequest>(`/ministries/swap-requests/${id}/cancel/`, {}),
 };
 
 const mapDonation = (payload: any): Donation => ({

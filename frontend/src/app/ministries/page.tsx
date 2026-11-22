@@ -38,6 +38,11 @@ import {
 } from "@/src/lib/branchChipColor";
 import { formatPersonName } from "@/src/lib/name";
 
+const toOffsetMinutes = (value: string) => {
+  const parsed = Number.parseInt(value, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+};
+
 export default function MinistriesPage() {
   usePageTitle("Ministries");
   const {
@@ -954,6 +959,12 @@ export default function MinistriesPage() {
                     Object.keys(meetingSchedule).length > 0
                       ? meetingSchedule
                       : null,
+                  default_call_offset_minutes: toOffsetMinutes(
+                    values.default_call_offset_minutes,
+                  ),
+                  default_release_offset_minutes: toOffsetMinutes(
+                    values.default_release_offset_minutes,
+                  ),
                   communication_channel:
                     values.communication_channel || undefined,
                   is_active: values.is_active,
@@ -1164,6 +1175,12 @@ export default function MinistriesPage() {
                     Object.keys(meetingSchedule).length > 0
                       ? meetingSchedule
                       : null,
+                  default_call_offset_minutes: toOffsetMinutes(
+                    values.default_call_offset_minutes,
+                  ),
+                  default_release_offset_minutes: toOffsetMinutes(
+                    values.default_release_offset_minutes,
+                  ),
                   communication_channel:
                     values.communication_channel || undefined,
                   ...(coordinatorOnlyEdit

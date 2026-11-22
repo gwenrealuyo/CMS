@@ -58,6 +58,10 @@ export interface MinistryFormValues {
   meeting_schedule_time: string;
   meeting_schedule_window: string;
   meeting_schedule_notes: string;
+  /** Minutes before the service start that members are called (string input). */
+  default_call_offset_minutes: string;
+  /** Minutes after the service end that members are released (string input). */
+  default_release_offset_minutes: string;
   communication_channel: string;
   is_active: boolean;
   /** Maps to API visibility DIRECTORY vs INTERNAL. */
@@ -102,6 +106,8 @@ const DEFAULT_VALUES: MinistryFormValues = {
   meeting_schedule_time: "",
   meeting_schedule_window: "",
   meeting_schedule_notes: "",
+  default_call_offset_minutes: "0",
+  default_release_offset_minutes: "0",
   communication_channel: "",
   is_active: true,
   show_in_directory: true,
@@ -206,6 +212,12 @@ export default function MinistryForm({
       meeting_schedule_time: scheduleTime,
       meeting_schedule_window: scheduleWindow,
       meeting_schedule_notes: scheduleNotes,
+      default_call_offset_minutes: String(
+        initialData.default_call_offset_minutes ?? 0,
+      ),
+      default_release_offset_minutes: String(
+        initialData.default_release_offset_minutes ?? 0,
+      ),
       communication_channel: initialData.communication_channel ?? "",
       is_active: initialData.is_active ?? true,
       show_in_directory: (initialData.visibility ?? "DIRECTORY") !== "INTERNAL",
@@ -288,6 +300,12 @@ export default function MinistryForm({
         meeting_schedule_time: scheduleTime,
         meeting_schedule_window: scheduleWindow,
         meeting_schedule_notes: scheduleNotes,
+        default_call_offset_minutes: String(
+          initialData.default_call_offset_minutes ?? 0,
+        ),
+        default_release_offset_minutes: String(
+          initialData.default_release_offset_minutes ?? 0,
+        ),
         communication_channel: initialData.communication_channel ?? "",
         is_active: initialData.is_active ?? true,
         show_in_directory:
@@ -1065,6 +1083,39 @@ export default function MinistryForm({
           <p className="mt-2 text-xs text-gray-500">
             Fill in what you know—leave fields blank if the ministry only serves
             seasonally or on-demand.
+          </p>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 mt-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Call time (minutes before service)
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={720}
+                value={values.default_call_offset_minutes}
+                onChange={handleChange("default_call_offset_minutes")}
+                className="w-full rounded-md border border-gray-200 px-3 py-2 min-h-[44px] text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-ring"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Release (minutes after service)
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={720}
+                value={values.default_release_offset_minutes}
+                onChange={handleChange("default_release_offset_minutes")}
+                className="w-full rounded-md border border-gray-200 px-3 py-2 min-h-[44px] text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-ring"
+              />
+            </div>
+          </div>
+          <p className="mt-2 text-xs text-gray-500">
+            Used when generating duties from an event, e.g. a 9:00 AM service
+            with a 90-minute call time calls members at 7:30 AM. Duty windows
+            across ministries are checked for overlaps.
           </p>
         </div>
 

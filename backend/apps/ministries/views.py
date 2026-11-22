@@ -85,6 +85,43 @@ def _system_roster_extra_ministries(user, queryset):
     return extra
 
 
+def branch_scoped_ministries(user):
+    """Ministries whose rosters the user may reach (before roster privacy)."""
+    ministry_qs = Ministry.objects.all()
+
+    if user.role == "ADMIN" or user.can_see_all_branches():
+        return ministry_qs
+
+    coordinator_assignments = user.module_coordinator_assignments.filter(
+        module=ModuleCoordinator.ModuleType.MINISTRIES
+    )
+    roster_extra = _system_roster_extra_ministries(user, ministry_qs)
+
+    if coordinator_assignments.exists():
+        ministry_ids = [
+            assignment.resource_id
+            for assignment in coordinator_assignments
+            if assignment.resource_id
+        ]
+        primary = ministry_qs.filter(primary_coordinator=user)
+        support = ministry_qs.filter(support_coordinators=user)
+        if ministry_ids:
+            assigned = ministry_qs.filter(id__in=ministry_ids)
+            scoped = (primary | support | assigned).distinct()
+        else:
+            scoped = (primary | support).distinct()
+        scoped = apply_ministry_branch_visibility(scoped, user)
+        return (scoped | roster_extra).distinct()
+
+    if user.role in ("MEMBER", "PASTOR"):
+        scoped = apply_ministry_branch_visibility(ministry_qs, user)
+        return (scoped | roster_extra).distinct()
+
+    if roster_extra.exists():
+        return roster_extra
+    return ministry_qs.none()
+
+
 _COMMITTEE_LEADERSHIP_FIELDS = (
     "primary_coordinator_id",
     "support_coordinator_ids",
@@ -334,40 +371,7 @@ class MinistryMemberViewSet(viewsets.ModelViewSet):
     ordering = ("ministry__name", "member__first_name")
 
     def _branch_scoped_ministries(self):
-        user = self.request.user
-        ministry_qs = Ministry.objects.all()
-
-        if user.role == "ADMIN" or user.can_see_all_branches():
-            return ministry_qs
-
-        coordinator_assignments = user.module_coordinator_assignments.filter(
-            module=ModuleCoordinator.ModuleType.MINISTRIES
-        )
-        roster_extra = _system_roster_extra_ministries(user, ministry_qs)
-
-        if coordinator_assignments.exists():
-            ministry_ids = [
-                assignment.resource_id
-                for assignment in coordinator_assignments
-                if assignment.resource_id
-            ]
-            primary = ministry_qs.filter(primary_coordinator=user)
-            support = ministry_qs.filter(support_coordinators=user)
-            if ministry_ids:
-                assigned = ministry_qs.filter(id__in=ministry_ids)
-                scoped = (primary | support | assigned).distinct()
-            else:
-                scoped = (primary | support).distinct()
-            scoped = apply_ministry_branch_visibility(scoped, user)
-            return (scoped | roster_extra).distinct()
-
-        if user.role in ("MEMBER", "PASTOR"):
-            scoped = apply_ministry_branch_visibility(ministry_qs, user)
-            return (scoped | roster_extra).distinct()
-
-        if roster_extra.exists():
-            return roster_extra
-        return ministry_qs.none()
+        return branch_scoped_ministries(self.request.user)
 
     def get_queryset(self):
         user = self.request.user

@@ -15,6 +15,7 @@ import { clustersApi, peopleApi } from "@/src/lib/api";
 import { usePeople } from "@/src/hooks/usePeople";
 import { useFamilies } from "@/src/hooks/useFamilies";
 import SundaySelfCheckInBanner from "@/src/components/events/SundaySelfCheckInBanner";
+import MyDutySchedule from "@/src/components/ministries/schedule/MyDutySchedule";
 
 export default function MePage() {
   usePageTitle("My record");
@@ -135,6 +136,7 @@ function MePageContent() {
           </Link>
         </div>
         <SundaySelfCheckInBanner />
+        {viewMode === "view" && <MyDutySchedule />}
         {isMember && (
           <p className="text-sm text-gray-600">
             You can edit your profile here. Vital dates, role, status, branch,

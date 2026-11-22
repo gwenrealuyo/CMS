@@ -95,6 +95,14 @@ class Ministry(models.Model):
     )
     meeting_location = models.CharField(max_length=255, blank=True)
     meeting_schedule = models.JSONField(blank=True, null=True)
+    default_call_offset_minutes = models.PositiveIntegerField(
+        default=0,
+        help_text="Minutes before the service start that members are called.",
+    )
+    default_release_offset_minutes = models.PositiveIntegerField(
+        default=0,
+        help_text="Minutes after the service end that members are released.",
+    )
     communication_channel = models.URLField(blank=True)
     is_active = models.BooleanField(default=True)
     visibility = models.CharField(
@@ -195,3 +203,202 @@ class MinistryMember(models.Model):
 
     def __str__(self) -> str:
         return f"{self.member} – {self.ministry}"
+
+
+class MinistryDuty(models.Model):
+    """A dated duty window (call → release) a ministry needs people for."""
+
+    ministry = models.ForeignKey(
+        Ministry,
+        on_delete=models.CASCADE,
+        related_name="duties",
+    )
+    event = models.ForeignKey(
+        "events.Event",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="ministry_duties",
+    )
+    occurrence_date = models.DateField(null=True, blank=True)
+    title = models.CharField(max_length=200, blank=True)
+    call_time = models.DateTimeField()
+    release_time = models.DateTimeField()
+    slots_needed = models.PositiveIntegerField(default=1)
+    notes = models.TextField(blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="ministry_duties_created",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("call_time", "ministry")
+        indexes = [models.Index(fields=["ministry", "call_time"])]
+        constraints = [
+            models.CheckConstraint(
+                check=Q(release_time__gt=models.F("call_time")),
+                name="ministry_duty_release_after_call",
+            ),
+            models.UniqueConstraint(
+                fields=["ministry", "event", "occurrence_date"],
+                condition=Q(event__isnull=False, occurrence_date__isnull=False),
+                name="ministry_duty_event_occurrence_uniq",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        label = self.title or (self.event.title if self.event_id else "Duty")
+        return f"{self.ministry} – {label} ({self.call_time:%Y-%m-%d %H:%M})"
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        self.assignments.exclude(
+            call_time=self.call_time, release_time=self.release_time
+        ).update(call_time=self.call_time, release_time=self.release_time)
+
+
+class DutyAssignmentStatus(models.TextChoices):
+    PENDING = "pending", "Pending"
+    ACCEPTED = "accepted", "Accepted"
+    DECLINED = "declined", "Declined"
+    SWAPPED = "swapped", "Swapped"
+    CANCELLED = "cancelled", "Cancelled"
+
+
+ACTIVE_ASSIGNMENT_STATUSES = (
+    DutyAssignmentStatus.PENDING,
+    DutyAssignmentStatus.ACCEPTED,
+)
+
+
+class DutyAssignment(models.Model):
+    duty = models.ForeignKey(
+        MinistryDuty,
+        on_delete=models.CASCADE,
+        related_name="assignments",
+    )
+    member = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="duty_assignments",
+    )
+    position = models.CharField(max_length=100, blank=True)
+    status = models.CharField(
+        max_length=20,
+        choices=DutyAssignmentStatus.choices,
+        default=DutyAssignmentStatus.PENDING,
+        db_index=True,
+    )
+    # Denormalized from the duty so cross-ministry overlap queries stay cheap.
+    call_time = models.DateTimeField(db_index=True)
+    release_time = models.DateTimeField(db_index=True)
+    responded_at = models.DateTimeField(null=True, blank=True)
+    conflict_acknowledged = models.BooleanField(default=False)
+    override_note = models.TextField(blank=True)
+    assigned_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="duty_assignments_made",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("call_time",)
+        indexes = [models.Index(fields=["member", "call_time", "release_time"])]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["duty", "member"],
+                name="duty_assignment_duty_member_uniq",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.member} – {self.duty}"
+
+    def save(self, *args, **kwargs):
+        if self.duty_id:
+            self.call_time = self.duty.call_time
+            self.release_time = self.duty.release_time
+        super().save(*args, **kwargs)
+
+
+class MemberBlackout(models.Model):
+    member = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="duty_blackouts",
+    )
+    start_date = models.DateField()
+    end_date = models.DateField()
+    reason = models.CharField(max_length=255, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("start_date",)
+        constraints = [
+            models.CheckConstraint(
+                check=Q(end_date__gte=models.F("start_date")),
+                name="member_blackout_end_after_start",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.member} unavailable {self.start_date}–{self.end_date}"
+
+
+class SwapRequestStatus(models.TextChoices):
+    OPEN = "open", "Open"
+    APPROVED = "approved", "Approved"
+    REJECTED = "rejected", "Rejected"
+    CANCELLED = "cancelled", "Cancelled"
+
+
+class DutySwapRequest(models.Model):
+    assignment = models.ForeignKey(
+        DutyAssignment,
+        on_delete=models.CASCADE,
+        related_name="swap_requests",
+    )
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="duty_swap_requests",
+    )
+    proposed_replacement = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="duty_swap_proposals",
+    )
+    reason = models.TextField(blank=True)
+    status = models.CharField(
+        max_length=20,
+        choices=SwapRequestStatus.choices,
+        default=SwapRequestStatus.OPEN,
+        db_index=True,
+    )
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="duty_swap_reviews",
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    review_note = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-created_at",)
+
+    def __str__(self) -> str:
+        return f"Swap request for {self.assignment} ({self.status})"

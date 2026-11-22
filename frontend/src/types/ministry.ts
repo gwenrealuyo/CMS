@@ -69,6 +69,8 @@ export interface Ministry {
   support_coordinators?: UserSummary[];
   meeting_location: string;
   meeting_schedule: Record<string, unknown> | null;
+  default_call_offset_minutes?: number;
+  default_release_offset_minutes?: number;
   communication_channel?: string;
   is_active: boolean;
   visibility?: MinistryVisibility;
@@ -81,6 +83,8 @@ export interface Ministry {
   member_count?: number;
   viewer_can_edit?: boolean;
   viewer_can_view_roster?: boolean;
+  /** Retrieve only: may create duties and assign members. */
+  viewer_can_schedule?: boolean;
 }
 
 export interface MinistryCreateInput {
@@ -95,7 +99,165 @@ export interface MinistryCreateInput {
   support_coordinator_ids?: Array<number | string>;
   meeting_location?: string;
   meeting_schedule?: Record<string, unknown> | null;
+  default_call_offset_minutes?: number;
+  default_release_offset_minutes?: number;
   communication_channel?: string;
   is_active?: boolean;
   visibility?: MinistryVisibility;
+}
+
+export type DutyAssignmentStatus =
+  | "pending"
+  | "accepted"
+  | "declined"
+  | "swapped"
+  | "cancelled";
+
+export interface ScheduleConflictWarning {
+  type: "conflict";
+  message: string;
+  assignment_id: number;
+  duty_id: number;
+  ministry_id: number;
+  ministry: string;
+  call_time: string;
+  release_time: string;
+  status: DutyAssignmentStatus;
+}
+
+export interface ScheduleBlackoutWarning {
+  type: "blackout";
+  message: string;
+  blackout_id: number;
+  start_date: string;
+  end_date: string;
+  reason: string;
+}
+
+export type ScheduleWarning = ScheduleConflictWarning | ScheduleBlackoutWarning;
+
+export interface DutySummary {
+  id: number;
+  ministry: number;
+  ministry_name: string;
+  event: number | null;
+  event_title: string | null;
+  occurrence_date: string | null;
+  title: string;
+  call_time: string;
+  release_time: string;
+}
+
+export interface DutyAssignment {
+  id: number;
+  duty: number;
+  duty_detail: DutySummary;
+  member: UserSummary;
+  position: string;
+  status: DutyAssignmentStatus;
+  call_time: string;
+  release_time: string;
+  responded_at: string | null;
+  conflict_acknowledged: boolean;
+  override_note: string;
+  assigned_by: number | null;
+  created_at: string;
+  warnings: ScheduleWarning[];
+  /** Only on my-schedule rows. */
+  has_open_swap_request?: boolean;
+}
+
+export interface DutyAssignmentInput {
+  duty: number;
+  member_id: number;
+  position?: string;
+  conflict_acknowledged?: boolean;
+  override_note?: string;
+}
+
+export interface MinistryDuty {
+  id: number;
+  ministry: number;
+  ministry_name: string;
+  event: number | null;
+  event_title: string | null;
+  occurrence_date: string | null;
+  title: string;
+  call_time: string;
+  release_time: string;
+  slots_needed: number;
+  notes: string;
+  assignments: DutyAssignment[];
+  filled_count: number;
+  created_by: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MinistryDutyInput {
+  ministry: number;
+  event?: number | null;
+  occurrence_date?: string | null;
+  title?: string;
+  call_time: string;
+  release_time: string;
+  slots_needed?: number;
+  notes?: string;
+}
+
+export interface GenerateDutiesInput {
+  ministry: number;
+  event: number;
+  start_date: string;
+  end_date: string;
+  slots_needed?: number;
+}
+
+export type DutyAvailabilityState = "free" | "conflict" | "blackout";
+
+export interface DutyAvailabilityRow {
+  member_id: number;
+  member_name: string;
+  role: MinistryRole;
+  skills: string;
+  state: DutyAvailabilityState;
+  warnings: ScheduleWarning[];
+  assignment_id: number | null;
+  assignment_status: DutyAssignmentStatus | null;
+}
+
+export interface MemberBlackout {
+  id: number;
+  member: UserSummary;
+  start_date: string;
+  end_date: string;
+  reason: string;
+  created_at: string;
+}
+
+export interface MemberBlackoutInput {
+  start_date: string;
+  end_date: string;
+  reason?: string;
+}
+
+export type SwapRequestStatus = "open" | "approved" | "rejected" | "cancelled";
+
+export interface DutySwapRequest {
+  id: number;
+  assignment: number;
+  assignment_detail: DutyAssignment;
+  requested_by: UserSummary;
+  proposed_replacement: UserSummary | null;
+  reason: string;
+  status: SwapRequestStatus;
+  reviewed_by: UserSummary | null;
+  reviewed_at: string | null;
+  review_note: string;
+  created_at: string;
+}
+
+export interface DutySwapApproveResponse extends DutySwapRequest {
+  new_assignment: DutyAssignment | null;
+  warnings: ScheduleWarning[];
 }

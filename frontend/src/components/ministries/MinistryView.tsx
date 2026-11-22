@@ -12,6 +12,7 @@ import {
   getBranchDisplayCode,
 } from "@/src/lib/branchChipColor";
 import { isNccRoster, isBibleSharersRoster } from "@/src/lib/ministries/systemMinistries";
+import MinistrySchedulePanel from "@/src/components/ministries/schedule/MinistrySchedulePanel";
 
 interface MinistryViewProps {
   ministry: Ministry;
@@ -634,6 +635,13 @@ export default function MinistryView({
                 No members assigned to this ministry yet
               </p>
             </div>
+          )}
+
+          {ministry.viewer_can_view_roster !== false && (
+            <MinistrySchedulePanel
+              ministry={ministry}
+              canManage={Boolean(ministry.viewer_can_schedule)}
+            />
           )}
         </div>
       </div>

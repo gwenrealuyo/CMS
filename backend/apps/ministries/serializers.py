@@ -15,6 +15,7 @@ from .access import (
     COORDINATOR_LOCKED_MINISTRY_FIELDS,
     coordinator_only_edit,
     user_can_edit_ministry,
+    user_can_manage_ministry_members,
     user_can_view_ministry_roster,
     user_has_ministries_write,
 )
@@ -304,6 +305,7 @@ class MinistrySerializer(serializers.ModelSerializer):
     memberships = serializers.SerializerMethodField()
     viewer_can_edit = serializers.SerializerMethodField()
     viewer_can_view_roster = serializers.SerializerMethodField()
+    viewer_can_schedule = serializers.SerializerMethodField()
     branch = serializers.PrimaryKeyRelatedField(
         queryset=Branch.objects.all(),
         required=False,
@@ -329,6 +331,8 @@ class MinistrySerializer(serializers.ModelSerializer):
             "support_coordinator_ids",
             "meeting_location",
             "meeting_schedule",
+            "default_call_offset_minutes",
+            "default_release_offset_minutes",
             "communication_channel",
             "is_active",
             "visibility",
@@ -338,6 +342,7 @@ class MinistrySerializer(serializers.ModelSerializer):
             "memberships",
             "viewer_can_edit",
             "viewer_can_view_roster",
+            "viewer_can_schedule",
         )
         read_only_fields = (
             "created_at",
@@ -346,6 +351,7 @@ class MinistrySerializer(serializers.ModelSerializer):
             "branch_name",
             "viewer_can_edit",
             "viewer_can_view_roster",
+            "viewer_can_schedule",
         )
         # UniqueConstraint(code, branch) auto-adds UniqueTogetherValidator which
         # always requires branch on create; enforce uniqueness in validate().
@@ -366,6 +372,9 @@ class MinistrySerializer(serializers.ModelSerializer):
 
     def get_viewer_can_view_roster(self, obj: Ministry) -> bool:
         return user_can_view_ministry_roster(self._request_user(), obj)
+
+    def get_viewer_can_schedule(self, obj: Ministry) -> bool:
+        return user_can_manage_ministry_members(self._request_user(), obj)
 
     def get_memberships(self, obj: Ministry):
         if not user_can_view_ministry_roster(self._request_user(), obj):

@@ -1,6 +1,13 @@
 from django.contrib import admin
 
-from .models import Ministry, MinistryMember
+from .models import (
+    DutyAssignment,
+    DutySwapRequest,
+    MemberBlackout,
+    Ministry,
+    MinistryDuty,
+    MinistryMember,
+)
 
 
 @admin.register(Ministry)
@@ -29,3 +36,33 @@ class MinistryMemberAdmin(admin.ModelAdmin):
     )
     list_filter = ("role", "is_active")
     search_fields = ("ministry__name", "member__username", "member__first_name", "member__last_name")
+
+
+@admin.register(MinistryDuty)
+class MinistryDutyAdmin(admin.ModelAdmin):
+    list_display = ("ministry", "title", "call_time", "release_time", "slots_needed")
+    list_filter = ("ministry",)
+    search_fields = ("title", "ministry__name")
+    raw_id_fields = ("event", "created_by")
+
+
+@admin.register(DutyAssignment)
+class DutyAssignmentAdmin(admin.ModelAdmin):
+    list_display = ("duty", "member", "position", "status", "call_time", "release_time")
+    list_filter = ("status",)
+    search_fields = ("member__first_name", "member__last_name", "duty__ministry__name")
+    raw_id_fields = ("duty", "member", "assigned_by")
+
+
+@admin.register(MemberBlackout)
+class MemberBlackoutAdmin(admin.ModelAdmin):
+    list_display = ("member", "start_date", "end_date", "reason")
+    search_fields = ("member__first_name", "member__last_name")
+    raw_id_fields = ("member",)
+
+
+@admin.register(DutySwapRequest)
+class DutySwapRequestAdmin(admin.ModelAdmin):
+    list_display = ("assignment", "requested_by", "proposed_replacement", "status", "created_at")
+    list_filter = ("status",)
+    raw_id_fields = ("assignment", "requested_by", "proposed_replacement", "reviewed_by")

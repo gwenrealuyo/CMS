@@ -160,7 +160,7 @@ Key features include:
 - Closes with `DROPPED_OFF` on prospect drop-off; reopens on recover if still not enrolled
 - Closes with `DECEASED` via My visitors `mark_deceased/` (also sets linked `Person.status=DECEASED`) or when person status is set to DECEASED elsewhere; deceased cases do not reopen
 - **Needs attention**: ≥ 14 days since effective last activity (`last_activity_date` or `date_first_invited`), excluding low-priority cases. Cluster / evangelism weekly reports and Sunday Bible Study visitor rows bump `last_activity_date` when the prospect is invited or the linked person attends
-- UI: Evangelism → **My visitors** (`?tab=my-visitors`). Primary work is **follow-up tasks**; **Mark low priority** / **Resume** for soft pause; **Mark deceased** for death only. Members see their own invites/assignments; coordinators may use group/branch scope. Prospects tab remains senior/pastor/admin directory
+- UI: Evangelism → **My visitors** (`?tab=my-visitors`). Primary work is **follow-up tasks**; **Mark low priority** / **Resume** for soft pause; **Mark deceased** for death only. Members see their own invites/assignments; coordinators may use group/branch scope. Prospects tab remains senior/pastor/admin directory. Sort options: quietest / most recent activity (`order=quietest|recent`, active then low priority), name, recently updated, newest opened. Quietest/recent open caseload shows a Low priority section divider
 - API: `/api/evangelism/visitor-follow-up-cases/` (list/retrieve + `summary/` + `mark_low_priority/` + `resume/` + `mark_deceased/`). Case fields are largely read-only; status is synced from tasks
 - Backfill: `python manage.py backfill_visitor_follow_up_cases`
 

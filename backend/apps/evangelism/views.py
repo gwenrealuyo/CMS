@@ -1,7 +1,7 @@
 from datetime import date, datetime, timedelta
 from typing import Optional
 
-from django.db.models import Count, Min, Q, Sum
+from django.db.models import Case, Count, IntegerField, Min, Q, Sum, Value, When
 from django.http import HttpResponse
 from django.db.models.functions import Coalesce, Greatest, TruncMonth
 from django.utils import timezone
@@ -2598,7 +2598,13 @@ class VisitorFollowUpCaseViewSet(viewsets.ModelViewSet):
         "remarks",
         "recommended_action_other",
     )
-    ordering_fields = ("updated_at", "due_date", "opened_at")
+    ordering_fields = (
+        "updated_at",
+        "due_date",
+        "opened_at",
+        "prospect__last_name",
+        "prospect__first_name",
+    )
     ordering = ("-updated_at", "-id")
 
     def create(self, request, *args, **kwargs):
@@ -2606,6 +2612,17 @@ class VisitorFollowUpCaseViewSet(viewsets.ModelViewSet):
             {"detail": "Visitor follow-up cases are created automatically."},
             status=status.HTTP_405_METHOD_NOT_ALLOWED,
         )
+
+    def filter_queryset(self, queryset):
+        # Keep custom activity orders from get_queryset; OrderingFilter would
+        # otherwise replace them with the default -updated_at.
+        if self.request.query_params.get("order") in ("quietest", "recent"):
+            for backend in list(self.filter_backends):
+                if backend is filters.OrderingFilter:
+                    continue
+                queryset = backend().filter_queryset(self.request, queryset, self)
+            return queryset
+        return super().filter_queryset(queryset)
 
     def get_queryset(self):
         from .visitor_follow_up import (
@@ -2697,14 +2714,29 @@ class VisitorFollowUpCaseViewSet(viewsets.ModelViewSet):
         elif assigned_to:
             queryset = queryset.filter(assigned_to_id=assigned_to)
 
-        # Longest quiet gap first for open caseload browsing
-        if self.request.query_params.get("order") == "quietest":
+        # Active cases first, then low priority; sort by activity within each group
+        order = self.request.query_params.get("order")
+        if order in ("quietest", "recent"):
+            activity_dir = "activity_anchor" if order == "quietest" else "-activity_anchor"
             queryset = queryset.annotate(
+                priority_rank=Case(
+                    When(
+                        case_status=VisitorFollowUpCase.CaseStatus.NO_ACTION,
+                        then=Value(1),
+                    ),
+                    default=Value(0),
+                    output_field=IntegerField(),
+                ),
                 activity_anchor=Coalesce(
                     "prospect__last_activity_date",
                     "prospect__date_first_invited",
-                )
-            ).order_by("activity_anchor", "prospect__last_name", "prospect__first_name")
+                ),
+            ).order_by(
+                "priority_rank",
+                activity_dir,
+                "prospect__last_name",
+                "prospect__first_name",
+            )
 
         return queryset
 

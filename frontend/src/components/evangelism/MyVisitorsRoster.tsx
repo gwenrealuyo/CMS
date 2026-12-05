@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowsUpDownIcon } from "@heroicons/react/24/outline";
 import toast from "react-hot-toast";
 import LoadingSpinner from "@/src/components/ui/LoadingSpinner";
 import ErrorMessage from "@/src/components/ui/ErrorMessage";
@@ -31,6 +32,21 @@ import type {
 } from "@/src/types/evangelism";
 
 type Scope = "mine" | "group" | "branch";
+
+type SortKey =
+  | "quietest"
+  | "recent"
+  | "name"
+  | "updated"
+  | "opened";
+
+const SORT_OPTIONS: { value: SortKey; label: string }[] = [
+  { value: "quietest", label: "Quietest first" },
+  { value: "recent", label: "Most recent activity" },
+  { value: "name", label: "Name A–Z" },
+  { value: "updated", label: "Recently updated" },
+  { value: "opened", label: "Newest opened" },
+];
 
 type Props = {
   canUseOversightScope?: boolean;
@@ -119,6 +135,7 @@ export default function MyVisitorsRoster({
   const [filter, setFilter] = useState<"open" | "needs" | "low_priority">(
     "open",
   );
+  const [sortKey, setSortKey] = useState<SortKey>("quietest");
   const [searchValue, setSearchValue] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -162,7 +179,7 @@ export default function MyVisitorsRoster({
   useEffect(() => {
     setCurrentPage(1);
     setMobileDetailOpen(false);
-  }, [scope, filter, debouncedSearch, itemsPerPage]);
+  }, [scope, filter, sortKey, debouncedSearch, itemsPerPage]);
 
   useEffect(() => {
     if (currentPage > totalPages) {
@@ -196,10 +213,18 @@ export default function MyVisitorsRoster({
     try {
       const params: Record<string, string | number | boolean> = {
         scope,
-        order: "quietest",
         page: currentPage,
         page_size: itemsPerPage,
       };
+      if (sortKey === "quietest" || sortKey === "recent") {
+        params.order = sortKey;
+      } else if (sortKey === "name") {
+        params.ordering = "prospect__last_name,prospect__first_name";
+      } else if (sortKey === "updated") {
+        params.ordering = "-updated_at";
+      } else if (sortKey === "opened") {
+        params.ordering = "-opened_at";
+      }
       if (filter === "needs") params.needs_attention = true;
       if (filter === "low_priority") params.case_status = "NO_ACTION";
       if (debouncedSearch) params.search = debouncedSearch;
@@ -229,7 +254,7 @@ export default function MyVisitorsRoster({
     } finally {
       setLoading(false);
     }
-  }, [scope, filter, debouncedSearch, currentPage, itemsPerPage]);
+  }, [scope, filter, sortKey, debouncedSearch, currentPage, itemsPerPage]);
 
   useEffect(() => {
     void load();
@@ -412,13 +437,30 @@ export default function MyVisitorsRoster({
         ))}
       </div>
 
-      <ToolbarSearch
-        fullWidth
-        value={searchValue}
-        onChange={setSearchValue}
-        placeholder="Search by name, cluster, or group…"
-        ariaLabel="Search My Visitors"
-      />
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <ToolbarSearch
+          fullWidth
+          value={searchValue}
+          onChange={setSearchValue}
+          placeholder="Search by name, cluster, or group…"
+          ariaLabel="Search My Visitors"
+          className="flex-1"
+        />
+        <div className="relative w-full sm:w-56" aria-label="Sort">
+          <ArrowsUpDownIcon
+            className="pointer-events-none absolute left-3 top-1/2 z-10 h-5 w-5 -translate-y-1/2 text-gray-400"
+            aria-hidden
+          />
+          <ScalableSelect
+            value={sortKey}
+            onChange={(value) => setSortKey(value as SortKey)}
+            showSearch={false}
+            options={SORT_OPTIONS}
+            placeholder="Sort"
+            triggerClassName="!h-auto py-2 pl-10 rounded-lg shadow-none text-base md:text-sm"
+          />
+        </div>
+      </div>
 
       {loading ? (
         <div className="flex justify-center py-16">
@@ -442,10 +484,24 @@ export default function MyVisitorsRoster({
             ) : (
               <>
                 <ul className="divide-y divide-slate-100">
-                  {rows.map((row) => {
+                  {rows.map((row, index) => {
                     const active = row.id === selectedId;
+                    const showLowPriorityDivider =
+                      filter === "open" &&
+                      (sortKey === "quietest" || sortKey === "recent") &&
+                      row.case_status === "NO_ACTION" &&
+                      (index === 0 ||
+                        rows[index - 1]?.case_status !== "NO_ACTION");
                     return (
                       <li key={row.id}>
+                        {showLowPriorityDivider ? (
+                          <div
+                            role="presentation"
+                            className="border-t border-slate-200 bg-slate-50 px-4 py-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500"
+                          >
+                            Low priority
+                          </div>
+                        ) : null}
                         <button
                           type="button"
                           onClick={() => {

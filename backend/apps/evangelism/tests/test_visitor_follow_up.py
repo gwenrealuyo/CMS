@@ -651,6 +651,109 @@ class VisitorFollowUpWorkflowTests(APITestCase):
         self.assertEqual(resumed.data["case_status"], "OPEN")
         self.assertEqual(resumed.data["remarks"], "")
 
+    def test_quietest_order_puts_active_before_low_priority(self):
+        today = church_today_safe()
+        older = today - timedelta(days=30)
+        mid = today - timedelta(days=10)
+        newer = today - timedelta(days=2)
+
+        # Low priority but quieter (older) than active cases — must still sort after them
+        low_older = self._invite_prospect(
+            first_name="Low",
+            last_name="Older",
+            last_activity_date=older,
+            date_first_invited=older,
+        )
+        low_newer = self._invite_prospect(
+            first_name="Low",
+            last_name="Newer",
+            last_activity_date=mid,
+            date_first_invited=mid,
+        )
+        active_older = self._invite_prospect(
+            first_name="Active",
+            last_name="Older",
+            last_activity_date=mid,
+            date_first_invited=mid,
+        )
+        active_newer = self._invite_prospect(
+            first_name="Active",
+            last_name="Newer",
+            last_activity_date=newer,
+            date_first_invited=newer,
+        )
+
+        low_older_case = VisitorFollowUpCase.objects.get(prospect=low_older)
+        low_newer_case = VisitorFollowUpCase.objects.get(prospect=low_newer)
+        active_older_case = VisitorFollowUpCase.objects.get(prospect=active_older)
+        active_newer_case = VisitorFollowUpCase.objects.get(prospect=active_newer)
+
+        self.client.force_authenticate(self.inviter)
+        for case in (low_older_case, low_newer_case):
+            paused = self.client.post(
+                f"{CASES_URL}{case.id}/mark_low_priority/",
+                {"reason": "Parked"},
+                format="json",
+            )
+            self.assertEqual(paused.status_code, 200, paused.data)
+
+        response = self.client.get(
+            CASES_URL, {"scope": "mine", "order": "quietest"}
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        ids = [row["id"] for row in response.data["results"]]
+        statuses = {
+            row["id"]: row["case_status"] for row in response.data["results"]
+        }
+
+        expected = [
+            active_older_case.id,
+            active_newer_case.id,
+            low_older_case.id,
+            low_newer_case.id,
+        ]
+        self.assertEqual(
+            [i for i in ids if i in expected],
+            expected,
+        )
+        for case_id in (active_older_case.id, active_newer_case.id):
+            self.assertNotEqual(statuses[case_id], "NO_ACTION")
+        for case_id in (low_older_case.id, low_newer_case.id):
+            self.assertEqual(statuses[case_id], "NO_ACTION")
+
+        recent = self.client.get(
+            CASES_URL, {"scope": "mine", "order": "recent"}
+        )
+        self.assertEqual(recent.status_code, 200, recent.data)
+        recent_ids = [row["id"] for row in recent.data["results"]]
+        self.assertEqual(
+            [i for i in recent_ids if i in expected],
+            [
+                active_newer_case.id,
+                active_older_case.id,
+                low_newer_case.id,
+                low_older_case.id,
+            ],
+        )
+
+    def test_list_ordering_by_name(self):
+        zebra = self._invite_prospect(first_name="Zed", last_name="Zebra")
+        alpha = self._invite_prospect(first_name="Ann", last_name="Alpha")
+        zebra_case = VisitorFollowUpCase.objects.get(prospect=zebra)
+        alpha_case = VisitorFollowUpCase.objects.get(prospect=alpha)
+
+        self.client.force_authenticate(self.inviter)
+        response = self.client.get(
+            CASES_URL,
+            {
+                "scope": "mine",
+                "ordering": "prospect__last_name,prospect__first_name",
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        ids = [row["id"] for row in response.data["results"]]
+        self.assertLess(ids.index(alpha_case.id), ids.index(zebra_case.id))
+
     def test_mark_deceased_closes_case_and_updates_person(self):
         from apps.evangelism.services import mark_prospect_attended
         from apps.people.models import PersonStatusChange

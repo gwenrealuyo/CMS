@@ -1202,6 +1202,26 @@ def build_people_tally_month_rows(
                 **people_tally_counts_from_ids(id_sets),
             }
         )
+    # Year Total is a distinct-person union across all 12 months (not a sum of
+    # monthly cells), matching cluster/cord Total semantics.
+    year_sets = people_tally_id_sets(
+        year=year,
+        months=list(range(1, 13)),
+        base_qs=base_qs,
+        branch_id=branch_id,
+        cluster_id=cluster_id,
+        evangelism_group_id=evangelism_group_id,
+        group_person_ids=group_person_ids,
+        unclustered=unclustered,
+    )
+    rows.append(
+        {
+            "month": None,
+            "year": year,
+            "row_kind": PEOPLE_TALLY_ROW_TOTAL,
+            **people_tally_counts_from_ids(year_sets),
+        }
+    )
     return rows
 
 

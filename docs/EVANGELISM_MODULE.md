@@ -346,7 +346,7 @@ All routes live under `/api/evangelism/` (namespaced in `core.urls`):
     - Query params: `?branch={branch_id}` – limit people to that branch
     - Query params: `?cluster={cluster_id}` – cluster scope (formal `Cluster` membership on `Person`); `cluster=unassigned` (or `null`/`none`) limits to people with no cluster
     - Query params: `?evangelism_group={group_id}` – evangelism-group scope (union of people in `EvangelismGroup.members` and prospects with a linked `Person` for that group); **do not send `cluster` and `evangelism_group` together**
-    - Query params: `?group_by=month` (default) – 12 month rows for the year (`months` is ignored)
+    - Query params: `?group_by=month` (default) – 12 month rows for the year (`months` is ignored), then a **Total** row (`row_kind=total`, `month` null) that is a distinct-person union across all 12 months (not a sum of monthly cells)
     - Query params: `?group_by=cluster` – one row per active cluster in the branch, optional Unassigned, then Total. Requires `branch`. Do not send `evangelism_group`. Optional `months=1,2,3` (default all 12). Optional `week_number` (comma-separated or repeated ISO weeks) further limits milestone dates to those weeks instead of whole months. Counts are distinct-person unions across the window, not sums of monthly cells. `row_kind` is `cluster` | `unassigned` | `total`
     - Counts by month (each stage is independent — a person who hits multiple stages in the same month appears in **each** matching column):
       - **INVITED**: Visitors (`role=VISITOR`) with `date_first_invited` in month, plus still-unlinked Prospects (`person` null, not dropped) whose `date_first_invited` falls in month. Independent of Attended — same person can appear in both columns. Bucketing uses first invite date (re-invites on later reports do not move the month). Report “Prospects Invited” stamps/keeps the earliest invite on the Prospect; syncs to a linked Person only while they have not attended yet (after attend, Person dates are authoritative). Unlinked prospects are Invited-only for harvest columns — Unique HC and other milestones use Person profiles
@@ -777,7 +777,7 @@ The Groups tab toolbar mirrors the clusters page layout:
   - Recovery statistics
   - Recommendations
 - **`PeopleTallyReport`**: People tally (also used on Analytics **E1R1**)
-  - Layout: **By cluster** (default; cluster rows, month window filter) and **By month** (12-month grid, cluster/group filter)
+  - Layout: **By cluster** (default; cluster rows, month window filter) and **By month** (12-month grid plus year Total row, cluster/group filter)
   - Columns: Cluster or Month, Invited, Attended, Followed up, NCC, Baptized, Received HG, Reached, **UNIQUE HC**
   - Multi-column counting: one person can appear in every stage column they achieved in the window; Unique HC counts them once across harvest columns (union across selected months, not a sum of monthly Unique HC; Followed up is excluded)
   - Clicking a non-zero count opens `TallyDrilldownModal`; for Unique HC, milestone chips (Invited, Attended, NCC / lessons started, Lessons Finished, Baptism, Holy Ghost, Reached) whose dates fall in the selected months are emphasized. Lessons Finished without a trustworthy date shows as “date unknown” and is not month-highlighted

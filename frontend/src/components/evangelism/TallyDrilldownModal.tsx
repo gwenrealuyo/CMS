@@ -260,6 +260,17 @@ export default function TallyDrilldownModal({
                           Attended {formatDate(row.date_first_attended)}
                         </span>
                       )}
+                      {row.metric === "followed_up" &&
+                        formatDate(row.event_date) && (
+                          <span
+                            className={chipClassName(
+                              "rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-medium text-teal-800",
+                              row.event_date,
+                            )}
+                          >
+                            Followed up {formatDate(row.event_date)}
+                          </span>
+                        )}
                       {formatDate(row.lessons_started_at) && (
                         <span
                           className={chipClassName(

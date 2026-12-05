@@ -285,11 +285,11 @@ export default function PeopleTallyReport({
   });
 
   const displayRows = useMemo(() => {
-    if (!usesBranchRows) {
-      return rows;
-    }
     const body = rows.filter((row) => row.row_kind !== "total");
     const total = rows.filter((row) => row.row_kind === "total");
+    if (!usesBranchRows) {
+      return [...body, ...total];
+    }
     if (isCordLayout) {
       body.sort((left, right) =>
         compareCordRows(left, right, cordSortKey, cordSortDir),
@@ -384,6 +384,17 @@ export default function PeopleTallyReport({
         rowKind: row.row_kind,
         cordName: row.cord_name,
         clusterName: row.cluster_name,
+      });
+      return;
+    }
+    if (row.row_kind === "total") {
+      setDrilldown({
+        months: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+        weeks: null,
+        metric,
+        label,
+        rowKind: "total",
+        clusterName: null,
       });
       return;
     }
@@ -693,10 +704,10 @@ export default function PeopleTallyReport({
         renderDrilldownCell(row, "attended", "Attended"),
     },
     {
-      header: "F/U",
+      header: "FF UP",
       desktopHeader: (
         <span title="FOLLOWED UP" className="cursor-help">
-          F/U
+          FF UP
         </span>
       ),
       accessor: "followed_up_count" as keyof EvangelismPeopleTallyRow,
@@ -800,11 +811,14 @@ export default function PeopleTallyReport({
         {
           header: "Month",
           accessor: "month" as keyof EvangelismPeopleTallyRow,
-          render: (_value: unknown, row: EvangelismPeopleTallyRow) => (
-            <span className="text-sm text-gray-700">
-              {row.month ? MONTH_NAMES[row.month - 1] : "—"}
-            </span>
-          ),
+          render: (_value: unknown, row: EvangelismPeopleTallyRow) =>
+            row.row_kind === "total" ? (
+              <span className="text-sm font-semibold text-gray-900">Total</span>
+            ) : (
+              <span className="text-sm text-gray-700">
+                {row.month ? MONTH_NAMES[row.month - 1] : "—"}
+              </span>
+            ),
         },
         ...metricColumns,
       ];

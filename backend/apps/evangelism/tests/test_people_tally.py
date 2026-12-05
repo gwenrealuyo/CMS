@@ -76,12 +76,54 @@ class PeopleTallyAPITests(APITestCase):
         self.assertEqual(len(matches), 1, rows)
         return matches[0]
 
-    def test_default_group_by_returns_twelve_month_rows(self):
+    def test_default_group_by_returns_twelve_month_rows_and_total(self):
         response = self.client.get(TALLY_URL, {"year": self.year, "branch": self.branch.id})
         self.assertEqual(response.status_code, 200, response.data)
-        self.assertEqual(len(response.data), 12)
-        self.assertEqual([row["month"] for row in response.data], list(range(1, 13)))
-        self.assertTrue(all(row.get("row_kind") in (None, "") for row in response.data))
+        self.assertEqual(len(response.data), 13)
+        month_rows = [row for row in response.data if row.get("row_kind") != "total"]
+        total = self._row_for_kind(response.data, "total")
+        self.assertEqual([row["month"] for row in month_rows], list(range(1, 13)))
+        self.assertTrue(all(row.get("row_kind") in (None, "") for row in month_rows))
+        self.assertIsNone(total.get("month"))
+        self.assertEqual(total["year"], self.year)
+
+    def test_month_mode_total_is_year_union_not_sum(self):
+        """Same visitor invited in Jan and attended in Mar counts once in Unique HC Total."""
+        person = self._person("monthtotal", role="VISITOR", first_name="Union")
+        person.date_first_invited = date(self.year, 1, 8)
+        person.date_first_attended = date(self.year, 3, 15)
+        person.save(update_fields=["date_first_invited", "date_first_attended"])
+
+        response = self.client.get(
+            TALLY_URL,
+            {"year": self.year, "branch": self.branch.id},
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        january = self._row_for_month(response.data, 1)
+        march = self._row_for_month(response.data, 3)
+        total = self._row_for_kind(response.data, "total")
+
+        self.assertEqual(january["invited_count"], 1)
+        self.assertEqual(january["unique_hc_count"], 1)
+        self.assertEqual(march["attended_count"], 1)
+        self.assertEqual(march["unique_hc_count"], 1)
+        self.assertEqual(total["invited_count"], 1)
+        self.assertEqual(total["attended_count"], 1)
+        # Not Jan Unique HC (1) + Mar Unique HC (1).
+        self.assertEqual(total["unique_hc_count"], 1)
+
+        detail = self.client.get(
+            DETAIL_URL,
+            {
+                "year": self.year,
+                "branch": self.branch.id,
+                "months": "1,2,3,4,5,6,7,8,9,10,11,12",
+                "metric": "unique_hc",
+            },
+        )
+        self.assertEqual(detail.status_code, 200, detail.data)
+        self.assertEqual(detail.data["count"], 1)
+        self.assertEqual(detail.data["results"][0]["id"], person.id)
 
     def test_cluster_mode_requires_branch(self):
         response = self.client.get(

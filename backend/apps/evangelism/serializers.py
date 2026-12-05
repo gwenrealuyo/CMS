@@ -1661,6 +1661,14 @@ class FollowUpTaskSerializer(serializers.ModelSerializer):
         required=False,
         allow_null=True,
     )
+    completed_by = PersonSummarySerializer(read_only=True)
+    completed_by_id = serializers.PrimaryKeyRelatedField(
+        source="completed_by",
+        queryset=Person.objects.all(),
+        write_only=True,
+        required=False,
+        allow_null=True,
+    )
     task_type_display = serializers.CharField(source="get_task_type_display", read_only=True)
     status_display = serializers.CharField(source="get_status_display", read_only=True)
     priority_display = serializers.CharField(source="get_priority_display", read_only=True)
@@ -1687,6 +1695,8 @@ class FollowUpTaskSerializer(serializers.ModelSerializer):
             "priority_display",
             "created_by",
             "created_by_id",
+            "completed_by",
+            "completed_by_id",
             "created_at",
             "updated_at",
         )

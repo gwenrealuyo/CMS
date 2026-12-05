@@ -8,7 +8,7 @@ import {
 import { getClusterCodeBadgeStyle } from "@/src/lib/branchChipColor";
 import BibleSharersChip from "@/src/components/evangelism/BibleSharersChip";
 
-interface SelectOption {
+export interface SelectOption {
   value: string;
   label: string;
   disabled?: boolean;
@@ -29,6 +29,10 @@ interface SelectOption {
   typeLabel?: "cluster" | "group";
   /** Compact Bible Sharers marker (icon-only chip). */
   hasBibleSharers?: boolean;
+  /** Group label; consecutive options with the same section share one header. */
+  section?: string;
+  /** Extra classes for that section’s header row (taken from the first option in the section). */
+  sectionClassName?: string;
 }
 
 function ClusterCodeChip({ option }: { option: SelectOption }) {
@@ -430,6 +434,31 @@ export default function ScalableSelect({
     );
   };
 
+  const renderOptionsWithSections = (optionsList: SelectOption[]) => {
+    const nodes: React.ReactNode[] = [];
+    let lastSection: string | undefined;
+    for (const option of optionsList) {
+      const section = (option.section || "").trim();
+      if (section && section !== lastSection) {
+        nodes.push(
+          <div
+            key={`section-${section}`}
+            role="presentation"
+            className={`sticky top-0 z-[1] border-b px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide pointer-events-none ${
+              option.sectionClassName ||
+              "border-slate-200 bg-slate-100 text-slate-700"
+            }`}
+          >
+            {section}
+          </div>,
+        );
+        lastSection = section;
+      }
+      nodes.push(renderOptionRow(option));
+    }
+    return nodes;
+  };
+
   // Render options with virtualization for large lists
   const renderOptions = () => {
     if (loading) {
@@ -470,6 +499,7 @@ export default function ScalableSelect({
     }
 
     if (shouldVirtualize) {
+      const visible = filteredOptions.slice(0, 50);
       return (
         <>
           <div className="p-2 text-xs text-gray-500 bg-gray-50 border-b">
@@ -477,9 +507,7 @@ export default function ScalableSelect({
             results.
           </div>
           <div className="max-h-48 overflow-y-auto">
-            {filteredOptions
-              .slice(0, 50)
-              .map((option) => renderOptionRow(option))}
+            {renderOptionsWithSections(visible)}
             {filteredOptions.length > 50 && (
               <div className="p-2 text-xs text-gray-500 text-center bg-gray-50">
                 ... and {filteredOptions.length - 50} more. Use search to find
@@ -491,7 +519,7 @@ export default function ScalableSelect({
       );
     }
 
-    return filteredOptions.map((option) => renderOptionRow(option));
+    return renderOptionsWithSections(filteredOptions);
   };
 
   const renderDropdown = () => {

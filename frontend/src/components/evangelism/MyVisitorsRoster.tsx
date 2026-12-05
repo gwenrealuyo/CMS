@@ -9,6 +9,9 @@ import Button from "@/src/components/ui/Button";
 import Pagination from "@/src/components/ui/Pagination";
 import ScalableSelect from "@/src/components/ui/ScalableSelect";
 import ToolbarSearch from "@/src/components/ui/ToolbarSearch";
+import CompleteFollowUpTaskModal, {
+  type CompleteFollowUpTaskPayload,
+} from "@/src/components/evangelism/CompleteFollowUpTaskModal";
 import { evangelismApi } from "@/src/lib/api";
 import { DESKTOP_MIN } from "@/src/lib/breakpoints";
 import { formatLongDisplayDate, getLocalTodayDateString } from "@/src/lib/date";
@@ -18,6 +21,7 @@ import {
   VISITOR_FOLLOW_UP_TASK_TYPES,
   visitorAffiliationClass,
   visitorAffiliationLabels,
+  visitorClusterCodes,
   visitorFollowUpStatusClass,
   visitorFollowUpStatusLabel,
   visitorNeedsAttentionClass,
@@ -88,6 +92,18 @@ function caseStatusLabel(row: VisitorFollowUpCase): string {
   );
 }
 
+/** Open: due before today. Completed: done after due (late). */
+function isFollowUpTaskPastDue(task: FollowUpTask): boolean {
+  const due = (task.due_date || "").slice(0, 10);
+  if (!due) return false;
+  if (task.status === "COMPLETED") {
+    const done = (task.completed_date || "").slice(0, 10);
+    if (done) return done > due;
+    return due < getLocalTodayDateString();
+  }
+  return due < getLocalTodayDateString();
+}
+
 function AffiliationChips({ row }: { row: VisitorFollowUpCase }) {
   const labels = visitorAffiliationLabels(row);
   if (labels.length === 0) return null;
@@ -156,6 +172,9 @@ export default function MyVisitorsRoster({
   const [saving, setSaving] = useState(false);
   const [pauseReason, setPauseReason] = useState("");
   const [showPauseForm, setShowPauseForm] = useState(false);
+  const [completeTaskTarget, setCompleteTaskTarget] =
+    useState<FollowUpTask | null>(null);
+  const [completingTask, setCompletingTask] = useState(false);
   const isDesktopUp = useIsDesktopUp();
   const detailPanelRef = useRef<HTMLDivElement | null>(null);
 
@@ -314,23 +333,46 @@ export default function MyVisitorsRoster({
     }
   };
 
-  const completeTask = async (task: FollowUpTask) => {
+  const submitCompleteTask = async (payload: CompleteFollowUpTaskPayload) => {
+    if (!completeTaskTarget) return;
+    setCompletingTask(true);
     try {
-      await evangelismApi.completeTask(task.id);
+      await evangelismApi.completeTask(completeTaskTarget.id, {
+        completed_date: payload.completed_date,
+        completed_by_id: payload.completed_by_id,
+        remarks: payload.remarks,
+      });
       toast.success("Task completed");
+      setCompleteTaskTarget(null);
       await load();
-    } catch {
-      toast.error("Could not complete task.");
+    } catch (err: any) {
+      const data = err?.response?.data;
+      const msg =
+        data?.completed_date?.[0] ||
+        data?.completed_by_id?.[0] ||
+        data?.detail ||
+        "Could not complete task.";
+      toast.error(String(msg));
+    } finally {
+      setCompletingTask(false);
     }
   };
+
+  const caseActionParams = useMemo(() => {
+    const params: Record<string, string | number | boolean> = { scope };
+    if (branch !== "") params.branch = branch;
+    return params;
+  }, [scope, branch]);
 
   const markLowPriority = async () => {
     if (!selected) return;
     setSaving(true);
     try {
-      await evangelismApi.markVisitorFollowUpLowPriority(selected.id, {
-        reason: pauseReason.trim(),
-      });
+      await evangelismApi.markVisitorFollowUpLowPriority(
+        selected.id,
+        { reason: pauseReason.trim() },
+        caseActionParams,
+      );
       toast.success("Marked low priority");
       setShowPauseForm(false);
       setPauseReason("");
@@ -348,7 +390,7 @@ export default function MyVisitorsRoster({
     if (!selected) return;
     setSaving(true);
     try {
-      await evangelismApi.resumeVisitorFollowUp(selected.id);
+      await evangelismApi.resumeVisitorFollowUp(selected.id, caseActionParams);
       toast.success("Follow-up resumed");
       await load();
     } catch (err: any) {
@@ -370,7 +412,11 @@ export default function MyVisitorsRoster({
     if (!ok) return;
     setSaving(true);
     try {
-      await evangelismApi.markVisitorFollowUpDeceased(selected.id);
+      await evangelismApi.markVisitorFollowUpDeceased(
+        selected.id,
+        undefined,
+        caseActionParams,
+      );
       toast.success("Marked deceased");
       await load();
     } catch (err: any) {
@@ -382,6 +428,20 @@ export default function MyVisitorsRoster({
 
   const isLowPriority = selected?.case_status === "NO_ACTION";
   const isClosed = selected?.case_status === "CLOSED";
+
+  const openTasks = useMemo(
+    () =>
+      (selected?.tasks || []).filter(
+        (task) =>
+          task.status === "PENDING" || task.status === "IN_PROGRESS",
+      ),
+    [selected?.tasks],
+  );
+  const completedTasks = useMemo(
+    () =>
+      (selected?.tasks || []).filter((task) => task.status === "COMPLETED"),
+    [selected?.tasks],
+  );
 
   return (
     <div className="space-y-4">
@@ -475,10 +535,10 @@ export default function MyVisitorsRoster({
       ) : error ? (
         <ErrorMessage message={error} />
       ) : (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-5">
           <div
-            className={`overflow-hidden rounded-xl border border-slate-200 bg-white lg:col-span-2 ${
-              showListPane ? "block" : "hidden"
+            className={`flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white lg:col-span-2 lg:max-h-[calc(100vh-14rem)] lg:self-start ${
+              showListPane ? "flex" : "hidden"
             }`}
           >
             {rows.length === 0 ? (
@@ -489,13 +549,23 @@ export default function MyVisitorsRoster({
               </p>
             ) : (
               <>
-                <ul className="divide-y divide-slate-100">
+                <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain p-2">
                   {rows.map((row, index) => {
                     const active = row.id === selectedId;
+                    const isLowPriorityRow = row.case_status === "NO_ACTION";
+                    const needsAttention = Boolean(row.needs_attention);
+                    const isOngoing = row.case_status === "IN_PROGRESS";
+                    const stripeClass = needsAttention
+                      ? "bg-orange-500"
+                      : isLowPriorityRow
+                        ? "bg-slate-400"
+                        : isOngoing
+                          ? "bg-amber-400"
+                          : "bg-transparent";
                     const showLowPriorityDivider =
                       filter === "open" &&
                       (sortKey === "quietest" || sortKey === "recent") &&
-                      row.case_status === "NO_ACTION" &&
+                      isLowPriorityRow &&
                       (index === 0 ||
                         rows[index - 1]?.case_status !== "NO_ACTION");
                     return (
@@ -503,7 +573,7 @@ export default function MyVisitorsRoster({
                         {showLowPriorityDivider ? (
                           <div
                             role="presentation"
-                            className="border-t border-slate-200 bg-slate-50 px-4 py-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500"
+                            className="mb-1 rounded-md border border-slate-200 bg-slate-100 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-700"
                           >
                             Low priority
                           </div>
@@ -514,44 +584,53 @@ export default function MyVisitorsRoster({
                             setSelectedId(row.id);
                             setMobileDetailOpen(true);
                           }}
-                          className={`flex w-full min-h-[56px] flex-col gap-1 px-4 py-3 text-left ${
-                            active ? "bg-slate-50" : "hover:bg-slate-50/80"
+                          className={`relative flex w-full min-h-[56px] flex-col gap-1.5 overflow-hidden rounded-lg border pl-3.5 pr-3 py-2.5 text-left transition-colors ${
+                            active
+                              ? "border-violet-300 bg-violet-50 shadow-sm ring-1 ring-violet-200"
+                              : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"
                           }`}
                         >
+                          <span
+                            aria-hidden
+                            className={`absolute inset-y-0 left-0 w-1 ${stripeClass}`}
+                          />
                           <div className="flex items-start justify-between gap-2">
-                            <span className="font-medium text-slate-900">
-                              {prospectLabel(row)}
-                            </span>
-                            <div className="flex flex-wrap items-center justify-end gap-1.5">
+                            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
                               <span
-                                className={visitorPipelineStageClass(
-                                  stageCode(row),
-                                )}
+                                className={`text-sm font-semibold leading-snug ${
+                                  active ? "text-violet-950" : "text-slate-900"
+                                }`}
                               >
-                                {stageLabel(row)}
+                                {prospectLabel(row)}
                               </span>
-                              <span
-                                className={visitorFollowUpStatusClass(
-                                  row.case_status,
-                                  row.closed_reason,
-                                )}
-                              >
-                                {caseStatusLabel(row)}
-                              </span>
+                              {visitorClusterCodes(row).map((code) => (
+                                <span
+                                  key={code}
+                                  className={visitorAffiliationClass()}
+                                >
+                                  {code}
+                                </span>
+                              ))}
                             </div>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-                            <AffiliationChips row={row} />
-                            <span>
-                              {row.days_since_activity != null
-                                ? `${row.days_since_activity}d since activity`
-                                : "No activity date"}
+                            <span
+                              className={visitorFollowUpStatusClass(
+                                row.case_status,
+                                row.closed_reason,
+                              )}
+                            >
+                              {caseStatusLabel(row)}
                             </span>
-                            {row.needs_attention ? (
-                              <span className={visitorNeedsAttentionClass()}>
-                                Needs attention
-                              </span>
-                            ) : null}
+                          </div>
+                          <div
+                            className={`text-xs ${
+                              needsAttention
+                                ? "font-medium text-orange-800"
+                                : "text-slate-500"
+                            }`}
+                          >
+                            {row.days_since_activity != null
+                              ? `${row.days_since_activity}d since activity`
+                              : "No activity date"}
                           </div>
                         </button>
                       </li>
@@ -559,7 +638,7 @@ export default function MyVisitorsRoster({
                   })}
                 </ul>
                 {totalCount > 0 ? (
-                  <div className="border-t border-slate-100 px-3 py-3">
+                  <div className="shrink-0 border-t border-slate-100 px-3 py-3">
                     <Pagination
                       currentPage={currentPage}
                       totalPages={totalPages}
@@ -596,8 +675,8 @@ export default function MyVisitorsRoster({
                 Select a visitor to add follow-up tasks.
               </p>
             ) : (
-              <div className="space-y-5">
-                <div>
+              <div className="space-y-4">
+                <div className="rounded-xl border border-slate-200 bg-slate-50/40 px-4 py-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="text-base font-semibold text-slate-900">
                       {prospectLabel(selected)}
@@ -673,7 +752,7 @@ export default function MyVisitorsRoster({
                 </div>
 
                 {isLowPriority ? (
-                  <div className="rounded-xl border border-slate-300 bg-slate-50 px-4 py-3">
+                  <div className="rounded-xl border border-slate-300 bg-slate-100 px-4 py-3">
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                       <div className="min-w-0">
                         <p className="text-sm font-semibold text-slate-900">
@@ -697,224 +776,339 @@ export default function MyVisitorsRoster({
                 ) : null}
 
                 {!isClosed ? (
-                  <div>
-                    <h4 className="mb-2 text-sm font-semibold text-slate-900">
-                      Follow-up tasks
-                    </h4>
-                    <ul className="mb-4 space-y-2">
-                      {(selected.tasks || []).length === 0 ? (
-                        <li className="text-sm text-slate-500">
-                          No tasks yet — add a call, visit, invite, or other
-                          follow-up.
-                        </li>
-                      ) : (
-                        (selected.tasks || []).map((task) => (
-                          <li
-                            key={task.id}
-                            className="flex items-start justify-between gap-3 rounded-lg border border-slate-100 px-3 py-2 text-sm"
-                          >
-                            <div>
-                              <div className="font-medium text-slate-900">
-                                {task.task_type === "OTHER" && task.custom_label
-                                  ? task.custom_label
-                                  : task.task_type_display || task.task_type}
-                              </div>
-                              <div className="text-xs text-slate-500">
-                                Due {task.due_date} ·{" "}
-                                {task.status_display || task.status}
-                              </div>
-                              {task.notes ? (
-                                <div className="mt-1 text-slate-600">
-                                  {task.notes}
-                                </div>
-                              ) : null}
-                            </div>
-                            {task.status === "PENDING" ||
-                            task.status === "IN_PROGRESS" ? (
-                              <Button
-                                variant="secondary"
-                                onClick={() => void completeTask(task)}
-                              >
-                                Complete
-                              </Button>
-                            ) : null}
-                          </li>
-                        ))
-                      )}
-                    </ul>
-
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <label className="block min-w-0 text-sm">
-                        <span className="mb-1 block text-slate-600">
-                          Task type
+                  <>
+                    <section className="overflow-hidden rounded-xl border border-sky-200 bg-white">
+                      <div className="flex items-center justify-between gap-2 border-b border-sky-100 bg-sky-50 px-4 py-2.5">
+                        <h4 className="text-sm font-semibold text-sky-950">
+                          Open tasks
+                        </h4>
+                        <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-semibold text-sky-800">
+                          {openTasks.length}
                         </span>
-                        <ScalableSelect
-                          value={taskDraft.task_type}
-                          onChange={(value) =>
-                            setTaskDraft({
-                              ...taskDraft,
-                              task_type: value as TaskType,
-                            })
-                          }
-                          showSearch={false}
-                          options={VISITOR_FOLLOW_UP_TASK_TYPES.map((o) => ({
-                            value: o.value,
-                            label: o.label,
-                          }))}
-                        />
-                      </label>
-                      <label className="block min-w-0 text-sm">
-                        <span className="mb-1 block text-slate-600">
-                          Due date
-                        </span>
-                        <input
-                          type="date"
-                          className="h-11 w-full rounded-md border border-gray-300 bg-white px-3 text-sm shadow-sm focus:border-transparent focus:outline-none focus:ring-2 focus:ring-ring"
-                          value={taskDraft.due_date}
-                          onChange={(e) =>
-                            setTaskDraft({
-                              ...taskDraft,
-                              due_date: e.target.value,
-                            })
-                          }
-                        />
-                      </label>
-                      {taskDraft.task_type === "OTHER" ? (
-                        <label className="block text-sm sm:col-span-2">
-                          <span className="mb-1 block text-slate-600">
-                            Custom label
-                          </span>
-                          <input
-                            className="h-11 w-full rounded-md border border-gray-300 bg-white px-3 text-sm shadow-sm focus:border-transparent focus:outline-none focus:ring-2 focus:ring-ring"
-                            value={taskDraft.custom_label}
-                            onChange={(e) =>
-                              setTaskDraft({
-                                ...taskDraft,
-                                custom_label: e.target.value,
-                              })
-                            }
-                          />
-                        </label>
-                      ) : null}
-                      <label className="block text-sm sm:col-span-2">
-                        <span className="mb-1 block text-slate-600">Notes</span>
-                        <input
-                          className="h-11 w-full rounded-md border border-gray-300 bg-white px-3 text-sm shadow-sm focus:border-transparent focus:outline-none focus:ring-2 focus:ring-ring"
-                          value={taskDraft.notes}
-                          onChange={(e) =>
-                            setTaskDraft({
-                              ...taskDraft,
-                              notes: e.target.value,
-                            })
-                          }
-                        />
-                      </label>
-                    </div>
-                    <div className="mt-3 flex justify-end">
-                      <Button onClick={() => void addTask()} disabled={saving}>
-                        Add task
-                      </Button>
-                    </div>
-                  </div>
-                ) : null}
-
-                {!isClosed ? (
-                  <div className="space-y-3 border-t border-slate-100 pt-4">
-                    {!isLowPriority ? (
-                      <div className="rounded-xl border border-amber-200/80 bg-amber-50/60 px-4 py-3">
-                        <p className="text-sm font-semibold text-amber-950">
-                          Pause follow-up
-                        </p>
-                        <p className="mt-0.5 text-xs text-amber-900/80">
-                          Soft pause when they expressed disinterest — stays on
-                          Low priority, not closed.
-                        </p>
-                        {showPauseForm ? (
-                          <div className="mt-3 space-y-2">
-                            <label className="block text-sm">
-                              <span className="mb-1 block text-amber-950/80">
-                                Reason (optional)
-                              </span>
-                              <input
-                                className="w-full rounded-lg border border-amber-200 bg-white px-3 py-2 text-slate-900 placeholder:text-slate-400"
-                                value={pauseReason}
-                                onChange={(e) => setPauseReason(e.target.value)}
-                                placeholder={LOW_PRIORITY_REASON_PLACEHOLDER}
-                              />
-                            </label>
-                            <div className="flex flex-wrap gap-2">
-                              <Button
-                                variant="secondary"
-                                onClick={() => void markLowPriority()}
-                                disabled={saving}
-                                className="!bg-amber-600 !text-white hover:!bg-amber-500 disabled:!bg-amber-200 disabled:!text-amber-700/70"
-                              >
-                                Confirm pause
-                              </Button>
-                              <Button
-                                variant="tertiary"
-                                onClick={() => {
-                                  setShowPauseForm(false);
-                                  setPauseReason("");
-                                }}
-                                disabled={saving}
-                              >
-                                Cancel
-                              </Button>
-                            </div>
-                          </div>
+                      </div>
+                      <div className="p-3">
+                        {openTasks.length === 0 ? (
+                          <p className="px-1 py-2 text-sm text-slate-500">
+                            {completedTasks.length === 0
+                              ? "No tasks yet — add one below."
+                              : "No open tasks. Add a new one below if needed."}
+                          </p>
                         ) : (
-                          <div className="mt-3">
-                            <Button
-                              variant="tertiary"
-                              onClick={() => setShowPauseForm(true)}
-                              disabled={saving}
-                              className="border-amber-300 text-amber-950 hover:bg-amber-100"
-                            >
-                              Mark low priority
-                            </Button>
-                          </div>
+                          <ul className="space-y-2">
+                            {openTasks.map((task) => {
+                              const pastDue = isFollowUpTaskPastDue(task);
+                              return (
+                                <li
+                                  key={task.id}
+                                  className="flex items-start justify-between gap-3 rounded-lg border border-sky-100 bg-sky-50/40 px-3 py-2.5 text-sm"
+                                >
+                                  <div className="min-w-0">
+                                    <div className="font-medium text-slate-900">
+                                      {task.task_type === "OTHER" &&
+                                      task.custom_label
+                                        ? task.custom_label
+                                        : task.task_type_display ||
+                                          task.task_type}
+                                    </div>
+                                    <div className="text-xs text-slate-500">
+                                      Due{" "}
+                                      <span
+                                        className={
+                                          pastDue
+                                            ? "font-medium text-red-600"
+                                            : undefined
+                                        }
+                                      >
+                                        {task.due_date}
+                                      </span>{" "}
+                                      · {task.status_display || task.status}
+                                    </div>
+                                    {task.notes ? (
+                                      <div className="mt-1 text-slate-600">
+                                        {task.notes}
+                                      </div>
+                                    ) : null}
+                                  </div>
+                                  <Button
+                                    variant="secondary"
+                                    onClick={() => setCompleteTaskTarget(task)}
+                                  >
+                                    Complete
+                                  </Button>
+                                </li>
+                              );
+                            })}
+                          </ul>
                         )}
                       </div>
+                    </section>
+
+                    {completedTasks.length > 0 ? (
+                      <section className="overflow-hidden rounded-xl border border-emerald-200 bg-white">
+                        <div className="flex items-center justify-between gap-2 border-b border-emerald-100 bg-emerald-50 px-4 py-2.5">
+                          <h4 className="text-sm font-semibold text-emerald-950">
+                            Completed
+                          </h4>
+                          <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                            {completedTasks.length}
+                          </span>
+                        </div>
+                        <ul className="max-h-48 space-y-2 overflow-y-auto overscroll-contain p-3 sm:max-h-56">
+                          {completedTasks.map((task) => {
+                            const pastDue = isFollowUpTaskPastDue(task);
+                            return (
+                              <li
+                                key={task.id}
+                                className="rounded-lg border border-emerald-100 bg-emerald-50/30 px-3 py-2.5 text-sm"
+                              >
+                                <div className="font-medium text-slate-800">
+                                  {task.task_type === "OTHER" &&
+                                  task.custom_label
+                                    ? task.custom_label
+                                    : task.task_type_display || task.task_type}
+                                </div>
+                                <div className="text-xs text-slate-500">
+                                  Due{" "}
+                                  <span
+                                    className={
+                                      pastDue
+                                        ? "font-medium text-red-600"
+                                        : undefined
+                                    }
+                                  >
+                                    {task.due_date}
+                                  </span>
+                                  {task.completed_date
+                                    ? ` · Done ${formatLongDisplayDate(task.completed_date) ?? task.completed_date}`
+                                    : ` · ${task.status_display || task.status}`}
+                                  {task.completed_by
+                                    ? ` · ${(task.completed_by as { full_name?: string }).full_name ||
+                                        [
+                                          (task.completed_by as { first_name?: string }).first_name,
+                                          (task.completed_by as { last_name?: string }).last_name,
+                                        ]
+                                          .filter(Boolean)
+                                          .join(" ")}`
+                                    : ""}
+                                </div>
+                                {task.notes ? (
+                                  <div className="mt-1 whitespace-pre-wrap text-slate-600">
+                                    {task.notes}
+                                  </div>
+                                ) : null}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </section>
                     ) : null}
 
-                    <details className="group rounded-xl border border-stone-200 bg-stone-50/80 px-4 py-3">
-                      <summary className="cursor-pointer list-none text-sm font-medium text-stone-700 outline-none marker:content-none [&::-webkit-details-marker]:hidden">
-                        <span className="inline-flex items-center gap-2">
-                          <span>Other outcomes</span>
-                          <span className="text-xs font-normal text-stone-500 group-open:hidden">
-                            (deceased only)
-                          </span>
-                        </span>
-                      </summary>
-                      <div className="mt-3 border-t border-stone-200 pt-3">
-                        <p className="text-xs text-stone-600">
-                          Use only if this person has passed away. Closes
-                          follow-up
-                          {selected.prospect?.person
-                            ? " and updates their person profile to Deceased"
-                            : ""}
-                          {isLowPriority
-                            ? "."
-                            : ". For “not now,” use low priority above."}
+                    <section className="overflow-hidden rounded-xl border border-indigo-200 bg-white">
+                      <div className="border-b border-indigo-100 bg-indigo-50 px-4 py-2.5">
+                        <h4 className="text-sm font-semibold text-indigo-950">
+                          Add a task
+                        </h4>
+                        <p className="mt-0.5 text-xs text-indigo-900/70">
+                          Schedule the next call, visit, or invite.
                         </p>
-                        <button
-                          type="button"
-                          onClick={() => void markDeceased()}
-                          disabled={saving}
-                          className="mt-3 inline-flex min-h-[44px] items-center rounded-md border border-stone-300 bg-white px-3 py-2 text-sm font-medium text-stone-800 transition-colors hover:border-stone-400 hover:bg-stone-100 disabled:cursor-not-allowed disabled:opacity-50 md:min-h-0"
-                        >
-                          Mark deceased
-                        </button>
                       </div>
-                    </details>
-                  </div>
+                      <div className="space-y-3 p-4">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <label className="block min-w-0 text-sm">
+                            <span className="mb-1 block text-slate-600">
+                              Task type
+                            </span>
+                            <ScalableSelect
+                              value={taskDraft.task_type}
+                              onChange={(value) =>
+                                setTaskDraft({
+                                  ...taskDraft,
+                                  task_type: value as TaskType,
+                                })
+                              }
+                              showSearch={false}
+                              options={VISITOR_FOLLOW_UP_TASK_TYPES.map(
+                                (o) => ({
+                                  value: o.value,
+                                  label: o.label,
+                                }),
+                              )}
+                            />
+                          </label>
+                          <label className="block min-w-0 text-sm">
+                            <span className="mb-1 block text-slate-600">
+                              Due date
+                            </span>
+                            <input
+                              type="date"
+                              className="h-11 w-full rounded-md border border-gray-300 bg-white px-3 text-sm shadow-sm focus:border-transparent focus:outline-none focus:ring-2 focus:ring-ring"
+                              value={taskDraft.due_date}
+                              onChange={(e) =>
+                                setTaskDraft({
+                                  ...taskDraft,
+                                  due_date: e.target.value,
+                                })
+                              }
+                            />
+                          </label>
+                          {taskDraft.task_type === "OTHER" ? (
+                            <label className="block text-sm sm:col-span-2">
+                              <span className="mb-1 block text-slate-600">
+                                Custom label
+                              </span>
+                              <input
+                                className="h-11 w-full rounded-md border border-gray-300 bg-white px-3 text-sm shadow-sm focus:border-transparent focus:outline-none focus:ring-2 focus:ring-ring"
+                                value={taskDraft.custom_label}
+                                onChange={(e) =>
+                                  setTaskDraft({
+                                    ...taskDraft,
+                                    custom_label: e.target.value,
+                                  })
+                                }
+                              />
+                            </label>
+                          ) : null}
+                          <label className="block text-sm sm:col-span-2">
+                            <span className="mb-1 block text-slate-600">
+                              Notes
+                            </span>
+                            <input
+                              className="h-11 w-full rounded-md border border-gray-300 bg-white px-3 text-sm shadow-sm focus:border-transparent focus:outline-none focus:ring-2 focus:ring-ring"
+                              value={taskDraft.notes}
+                              onChange={(e) =>
+                                setTaskDraft({
+                                  ...taskDraft,
+                                  notes: e.target.value,
+                                })
+                              }
+                            />
+                          </label>
+                        </div>
+                        <div className="flex justify-end">
+                          <Button
+                            onClick={() => void addTask()}
+                            disabled={saving}
+                          >
+                            Add task
+                          </Button>
+                        </div>
+                      </div>
+                    </section>
+
+                    <section className="space-y-3">
+                      <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                        Case outcomes
+                      </h4>
+                      {!isLowPriority ? (
+                        <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3">
+                          <p className="text-sm font-semibold text-amber-950">
+                            Pause follow-up
+                          </p>
+                          <p className="mt-0.5 text-xs text-amber-900/80">
+                            Soft pause when they expressed disinterest — stays
+                            on Low priority, not closed.
+                          </p>
+                          {showPauseForm ? (
+                            <div className="mt-3 space-y-2">
+                              <label className="block text-sm">
+                                <span className="mb-1 block text-amber-950/80">
+                                  Reason (optional)
+                                </span>
+                                <input
+                                  className="w-full rounded-lg border border-amber-200 bg-white px-3 py-2 text-slate-900 placeholder:text-slate-400"
+                                  value={pauseReason}
+                                  onChange={(e) =>
+                                    setPauseReason(e.target.value)
+                                  }
+                                  placeholder={LOW_PRIORITY_REASON_PLACEHOLDER}
+                                />
+                              </label>
+                              <div className="flex flex-wrap gap-2">
+                                <Button
+                                  variant="secondary"
+                                  onClick={() => void markLowPriority()}
+                                  disabled={saving}
+                                  className="!bg-amber-600 !text-white hover:!bg-amber-500 disabled:!bg-amber-200 disabled:!text-amber-700/70"
+                                >
+                                  Confirm pause
+                                </Button>
+                                <Button
+                                  variant="tertiary"
+                                  onClick={() => {
+                                    setShowPauseForm(false);
+                                    setPauseReason("");
+                                  }}
+                                  disabled={saving}
+                                >
+                                  Cancel
+                                </Button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="mt-3">
+                              <Button
+                                variant="tertiary"
+                                onClick={() => setShowPauseForm(true)}
+                                disabled={saving}
+                                className="border-amber-300 text-amber-950 hover:bg-amber-100"
+                              >
+                                Mark low priority
+                              </Button>
+                            </div>
+                          )}
+                        </div>
+                      ) : null}
+
+                      <details className="group rounded-xl border border-stone-200 bg-stone-50/80 px-4 py-3">
+                        <summary className="cursor-pointer list-none text-sm font-medium text-stone-700 outline-none marker:content-none [&::-webkit-details-marker]:hidden">
+                          <span className="inline-flex items-center gap-2">
+                            <span>Other outcomes</span>
+                            <span className="text-xs font-normal text-stone-500 group-open:hidden">
+                              (deceased only)
+                            </span>
+                          </span>
+                        </summary>
+                        <div className="mt-3 border-t border-stone-200 pt-3">
+                          <p className="text-xs text-stone-600">
+                            Use only if this person has passed away. Closes
+                            follow-up
+                            {selected.prospect?.person
+                              ? " and updates their person profile to Deceased"
+                              : ""}
+                            {isLowPriority
+                              ? "."
+                              : ". For “not now,” use low priority above."}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => void markDeceased()}
+                            disabled={saving}
+                            className="mt-3 inline-flex min-h-[44px] items-center rounded-md border border-stone-300 bg-white px-3 py-2 text-sm font-medium text-stone-800 transition-colors hover:border-stone-400 hover:bg-stone-100 disabled:cursor-not-allowed disabled:opacity-50 md:min-h-0"
+                          >
+                            Mark deceased
+                          </button>
+                        </div>
+                      </details>
+                    </section>
+                  </>
                 ) : null}
               </div>
             )}
           </div>
         </div>
       )}
+
+      <CompleteFollowUpTaskModal
+        open={Boolean(completeTaskTarget)}
+        task={completeTaskTarget}
+        caseRow={selected}
+        visitorLabel={selected ? prospectLabel(selected) : ""}
+        saving={completingTask}
+        onClose={() => {
+          if (!completingTask) setCompleteTaskTarget(null);
+        }}
+        onConfirm={submitCompleteTask}
+      />
     </div>
   );
 }

@@ -106,6 +106,44 @@ export function visitorAffiliationClass(): string {
   return `${CHIP_BASE} bg-indigo-50 text-indigo-900 ring-indigo-200`;
 }
 
+type ClusterLike = {
+  code?: string | null;
+  name?: string | null;
+} | null | undefined;
+
+function collectVisitorClusters(row: VisitorFollowUpCase): ClusterLike[] {
+  const clusters: ClusterLike[] = [];
+  const affiliations = row.affiliations;
+  if (affiliations) {
+    for (const cluster of affiliations.clusters || []) {
+      clusters.push(cluster);
+    }
+  }
+  const prospect = row.prospect;
+  if (prospect) {
+    clusters.push(prospect.inviter_cluster as ClusterLike);
+    clusters.push(prospect.endorsed_cluster as ClusterLike);
+    const group = prospect.evangelism_group;
+    if (group) {
+      clusters.push(group.cluster as ClusterLike);
+    }
+  }
+  return clusters;
+}
+
+/** Cluster codes only (no "Cluster" prefix) for compact list rows. */
+export function visitorClusterCodes(row: VisitorFollowUpCase): string[] {
+  const codes: string[] = [];
+  const seen = new Set<string>();
+  for (const cluster of collectVisitorClusters(row)) {
+    const code = (cluster?.code || "").trim();
+    if (!code || seen.has(code)) continue;
+    seen.add(code);
+    codes.push(code);
+  }
+  return codes;
+}
+
 /** Cluster codes + evangelism group names (API affiliations + prospect FKs). */
 export function visitorAffiliationLabels(row: VisitorFollowUpCase): string[] {
   const labels: string[] = [];
@@ -118,10 +156,7 @@ export function visitorAffiliationLabels(row: VisitorFollowUpCase): string[] {
     labels.push(trimmed);
   };
 
-  const pushCluster = (cluster: {
-    code?: string | null;
-    name?: string | null;
-  } | null | undefined) => {
+  const pushCluster = (cluster: ClusterLike) => {
     if (!cluster) return;
     const code = (cluster.code || "").trim();
     const name = (cluster.name || "").trim();
@@ -129,37 +164,21 @@ export function visitorAffiliationLabels(row: VisitorFollowUpCase): string[] {
     else if (name) push(name);
   };
 
+  for (const cluster of collectVisitorClusters(row)) {
+    pushCluster(cluster);
+  }
+
   const affiliations = row.affiliations;
   if (affiliations) {
-    for (const cluster of affiliations.clusters || []) {
-      pushCluster(cluster);
-    }
     for (const group of affiliations.evangelism_groups || []) {
       const name = (group.name || "").trim();
       if (name) push(name);
     }
   }
 
-  // Fallback if older payloads omit affiliations.
   const prospect = row.prospect;
-  if (prospect) {
-    pushCluster(
-      prospect.inviter_cluster as
-        | { code?: string | null; name?: string | null }
-        | undefined
-    );
-    pushCluster(
-      prospect.endorsed_cluster as
-        | { code?: string | null; name?: string | null }
-        | undefined
-    );
-    const group = prospect.evangelism_group;
-    if (group) {
-      pushCluster(
-        group.cluster as { code?: string | null; name?: string | null } | undefined
-      );
-      if (group.name) push(group.name);
-    }
+  if (prospect?.evangelism_group?.name) {
+    push(prospect.evangelism_group.name);
   }
 
   return labels;

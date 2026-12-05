@@ -358,6 +358,8 @@ export interface FollowUpTask {
   priority_display: string;
   created_by?: Person;
   created_by_id?: number | string;
+  completed_by?: Person;
+  completed_by_id?: number | string;
   created_at: string;
   updated_at: string;
 }

@@ -2779,21 +2779,32 @@ export const evangelismApi = {
   ) => api.patch<any>(`/evangelism/visitor-follow-up-cases/${id}/`, data),
   markVisitorFollowUpLowPriority: (
     id: number | string,
-    data?: { reason?: string }
+    data?: { reason?: string },
+    params?: Record<string, string | number | boolean | undefined>
   ) =>
     api.post<any>(
       `/evangelism/visitor-follow-up-cases/${id}/mark_low_priority/`,
-      data || {}
+      data || {},
+      { params }
     ),
-  resumeVisitorFollowUp: (id: number | string) =>
-    api.post<any>(`/evangelism/visitor-follow-up-cases/${id}/resume/`, {}),
+  resumeVisitorFollowUp: (
+    id: number | string,
+    params?: Record<string, string | number | boolean | undefined>
+  ) =>
+    api.post<any>(
+      `/evangelism/visitor-follow-up-cases/${id}/resume/`,
+      {},
+      { params }
+    ),
   markVisitorFollowUpDeceased: (
     id: number | string,
-    data?: { reason?: string }
+    data?: { reason?: string },
+    params?: Record<string, string | number | boolean | undefined>
   ) =>
     api.post<any>(
       `/evangelism/visitor-follow-up-cases/${id}/mark_deceased/`,
-      data || {}
+      data || {},
+      { params }
     ),
   getVisitorFollowUpSummary: (params?: {
     scope?: string;
@@ -2817,8 +2828,19 @@ export const evangelismApi = {
     api.patch<FollowUpTask>(`/evangelism/follow-up-tasks/${id}/`, data),
   deleteFollowUpTask: (id: number | string) =>
     api.delete(`/evangelism/follow-up-tasks/${id}/`),
-  completeTask: (id: number | string) =>
-    api.post<FollowUpTask>(`/evangelism/follow-up-tasks/${id}/complete/`),
+  completeTask: (
+    id: number | string,
+    data?: {
+      completed_date?: string;
+      completed_by_id?: number | string;
+      remarks?: string;
+      notes?: string;
+    }
+  ) =>
+    api.post<FollowUpTask>(
+      `/evangelism/follow-up-tasks/${id}/complete/`,
+      data || {}
+    ),
   getOverdueTasks: () =>
     api.get<FollowUpTask[]>("/evangelism/follow-up-tasks/overdue/"),
 

@@ -941,8 +941,16 @@ export const useFollowUpTasks = (filters?: {
     return response.data;
   };
 
-  const completeTask = async (id: number | string) => {
-    const response = await evangelismApi.completeTask(id);
+  const completeTask = async (
+    id: number | string,
+    data?: {
+      completed_date?: string;
+      completed_by_id?: number | string;
+      remarks?: string;
+      notes?: string;
+    }
+  ) => {
+    const response = await evangelismApi.completeTask(id, data);
     setTasks((prev) =>
       prev.map((task) => (task.id === response.data.id ? response.data : task))
     );

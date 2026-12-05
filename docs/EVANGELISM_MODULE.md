@@ -415,7 +415,7 @@ All routes live under `/api/evangelism/` (namespaced in `core.urls`):
   - `PUT /{id}/` – Update a task (full update)
   - `PATCH /{id}/` – Partial update
   - `DELETE /{id}/` – Delete a task
-  - `POST /{id}/complete/` – Mark task as completed
+  - `POST /{id}/complete/` – Mark task as completed (optional body: `completed_date`, `completed_by_id`, `remarks`/`notes`; defaults to today and requesting user; remarks append to task notes)
   - `GET /overdue/` – List overdue tasks
 
 ### Drop-offs

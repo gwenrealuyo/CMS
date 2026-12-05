@@ -615,8 +615,68 @@ class VisitorFollowUpWorkflowTests(APITestCase):
 
         done = self.client.post(f"{TASKS_URL}{created.data['id']}/complete/")
         self.assertEqual(done.status_code, 200, done.data)
+        self.assertEqual(done.data["status"], "COMPLETED")
+        self.assertEqual(done.data["completed_date"], str(church_today_safe()))
+        self.assertEqual(done.data["completed_by"]["id"], self.inviter.id)
         case.refresh_from_db()
         self.assertEqual(case.case_status, VisitorFollowUpCase.CaseStatus.OPEN)
+
+    def test_complete_task_accepts_date_completer_and_remarks(self):
+        prospect = self._invite_prospect()
+        self.client.force_authenticate(self.inviter)
+        created = self.client.post(
+            TASKS_URL,
+            {
+                "prospect_id": prospect.id,
+                "task_type": "PHONE_CALL",
+                "due_date": str(church_today_safe() + timedelta(days=1)),
+                "status": "PENDING",
+                "priority": "MEDIUM",
+                "notes": "Initial plan",
+            },
+            format="json",
+        )
+        self.assertEqual(created.status_code, 201, created.data)
+        task_id = created.data["id"]
+        done_on = church_today_safe() - timedelta(days=2)
+
+        done = self.client.post(
+            f"{TASKS_URL}{task_id}/complete/",
+            {
+                "completed_date": str(done_on),
+                "completed_by_id": self.other.id,
+                "remarks": "Reached by phone",
+            },
+            format="json",
+        )
+        self.assertEqual(done.status_code, 200, done.data)
+        self.assertEqual(done.data["status"], "COMPLETED")
+        self.assertEqual(done.data["completed_date"], str(done_on))
+        self.assertEqual(done.data["completed_by"]["id"], self.other.id)
+        self.assertIn("Initial plan", done.data["notes"])
+        self.assertIn("Reached by phone", done.data["notes"])
+
+        future = self.client.post(
+            TASKS_URL,
+            {
+                "prospect_id": prospect.id,
+                "task_type": "VISIT",
+                "due_date": str(church_today_safe() + timedelta(days=3)),
+                "status": "PENDING",
+                "priority": "MEDIUM",
+            },
+            format="json",
+        )
+        self.assertEqual(future.status_code, 201, future.data)
+        rejected = self.client.post(
+            f"{TASKS_URL}{future.data['id']}/complete/",
+            {
+                "completed_date": str(church_today_safe() + timedelta(days=1)),
+            },
+            format="json",
+        )
+        self.assertEqual(rejected.status_code, 400, rejected.data)
+        self.assertIn("completed_date", rejected.data)
 
     def test_task_create_opens_missing_case_for_orphan_prospect(self):
         """Tasks must open a My Visitors case when none exists yet."""

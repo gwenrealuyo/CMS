@@ -2744,6 +2744,7 @@ class VisitorFollowUpCaseViewSet(viewsets.ModelViewSet):
                 "tasks",
                 "tasks__assigned_to",
                 "tasks__created_by",
+                "tasks__completed_by",
                 "prospect__person__clusters",
                 "prospect__person__evangelism_groups",
                 "prospect__person__evangelism_groups__cluster",
@@ -2960,7 +2961,7 @@ class VisitorFollowUpCaseViewSet(viewsets.ModelViewSet):
 class FollowUpTaskViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticatedAndNotVisitor, IsMemberOrAbove]
     queryset = FollowUpTask.objects.select_related(
-        "prospect", "case", "assigned_to", "created_by"
+        "prospect", "case", "assigned_to", "created_by", "completed_by"
     ).all()
     serializer_class = FollowUpTaskSerializer
     filter_backends = (
@@ -2998,12 +2999,62 @@ class FollowUpTaskViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=["post"])
     def complete(self, request, pk=None):
-        """Mark task as completed."""
+        """Mark task as completed with optional date, completer, and remarks."""
         from .visitor_follow_up import sync_visitor_case_status_from_tasks
 
         task = self.get_object()
+        today = church_today()
+
+        raw_date = request.data.get("completed_date")
+        if raw_date in (None, ""):
+            completed_date = today
+        else:
+            if isinstance(raw_date, date):
+                completed_date = raw_date
+            else:
+                try:
+                    completed_date = datetime.strptime(
+                        str(raw_date)[:10], "%Y-%m-%d"
+                    ).date()
+                except (TypeError, ValueError):
+                    return Response(
+                        {"completed_date": ["Enter a valid date (YYYY-MM-DD)."]},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+            if completed_date > today:
+                return Response(
+                    {"completed_date": ["Completed date cannot be in the future."]},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        completer = request.user
+        raw_completer = request.data.get("completed_by_id")
+        if raw_completer not in (None, ""):
+            try:
+                completer_id = int(raw_completer)
+            except (TypeError, ValueError):
+                return Response(
+                    {"completed_by_id": ["Invalid person id."]},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            completer = Person.objects.filter(pk=completer_id).first()
+            if completer is None:
+                return Response(
+                    {"completed_by_id": ["Person not found."]},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        remarks = request.data.get("remarks")
+        if remarks is None:
+            remarks = request.data.get("notes")
+        remarks = (remarks or "").strip()
+        if remarks:
+            existing = (task.notes or "").strip()
+            task.notes = f"{existing}\n\n{remarks}".strip() if existing else remarks
+
         task.status = FollowUpTask.Status.COMPLETED
-        task.completed_date = church_today()
+        task.completed_date = completed_date
+        task.completed_by = completer
         task.save()
         sync_visitor_case_status_from_tasks(task.prospect, updated_by=request.user)
 

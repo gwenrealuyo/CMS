@@ -96,6 +96,7 @@ type PeopleTallyMetric = Extract<
   EvangelismTallyDrilldownMetric,
   | "invited"
   | "attended"
+  | "followed_up"
   | "students"
   | "baptized"
   | "received_hg"
@@ -690,6 +691,17 @@ export default function PeopleTallyReport({
       accessor: "attended_count" as keyof EvangelismPeopleTallyRow,
       render: (_value: unknown, row: EvangelismPeopleTallyRow) =>
         renderDrilldownCell(row, "attended", "Attended"),
+    },
+    {
+      header: "F/U",
+      desktopHeader: (
+        <span title="FOLLOWED UP" className="cursor-help">
+          F/U
+        </span>
+      ),
+      accessor: "followed_up_count" as keyof EvangelismPeopleTallyRow,
+      render: (_value: unknown, row: EvangelismPeopleTallyRow) =>
+        renderDrilldownCell(row, "followed_up", "Followed up"),
     },
     {
       header: "NCC",

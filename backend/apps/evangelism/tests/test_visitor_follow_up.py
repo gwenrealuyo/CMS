@@ -5,6 +5,7 @@ from rest_framework.test import APITestCase
 
 from apps.evangelism.models import FollowUpTask, Prospect, VisitorFollowUpCase
 from apps.evangelism.visitor_follow_up import (
+    OPEN_CASE_STATUSES,
     ensure_visitor_follow_up_case,
     touch_prospect_activity,
 )
@@ -617,6 +618,66 @@ class VisitorFollowUpWorkflowTests(APITestCase):
         case.refresh_from_db()
         self.assertEqual(case.case_status, VisitorFollowUpCase.CaseStatus.OPEN)
 
+    def test_task_create_opens_missing_case_for_orphan_prospect(self):
+        """Tasks must open a My Visitors case when none exists yet."""
+        prospect = Prospect.objects.create(
+            first_name="Orphan",
+            last_name="Task",
+            invited_by=self.inviter,
+            pipeline_stage=Prospect.PipelineStage.INVITED,
+            date_first_invited=church_today_safe(),
+            last_activity_date=church_today_safe(),
+        )
+        self.assertFalse(
+            VisitorFollowUpCase.objects.filter(prospect=prospect).exists()
+        )
+
+        self.client.force_authenticate(self.inviter)
+        created = self.client.post(
+            TASKS_URL,
+            {
+                "prospect_id": prospect.id,
+                "task_type": "PHONE_CALL",
+                "due_date": str(church_today_safe() + timedelta(days=1)),
+                "status": "PENDING",
+                "priority": "MEDIUM",
+            },
+            format="json",
+        )
+        self.assertEqual(created.status_code, 201, created.data)
+        case = VisitorFollowUpCase.objects.get(prospect=prospect)
+        self.assertEqual(case.case_status, VisitorFollowUpCase.CaseStatus.IN_PROGRESS)
+        self.assertEqual(created.data.get("case"), case.id)
+
+    def test_list_backfills_case_for_prospect_with_orphan_completed_task(self):
+        prospect = Prospect.objects.create(
+            first_name="Amanda",
+            last_name="Orphan",
+            invited_by=self.inviter,
+            pipeline_stage=Prospect.PipelineStage.INVITED,
+            date_first_invited=church_today_safe(),
+            last_activity_date=church_today_safe(),
+        )
+        FollowUpTask.objects.create(
+            prospect=prospect,
+            assigned_to=self.inviter,
+            task_type=FollowUpTask.TaskType.PRAYER,
+            due_date=church_today_safe(),
+            completed_date=church_today_safe(),
+            status=FollowUpTask.Status.COMPLETED,
+            created_by=self.inviter,
+        )
+        self.assertFalse(
+            VisitorFollowUpCase.objects.filter(prospect=prospect).exists()
+        )
+
+        self.client.force_authenticate(self.admin)
+        listed = self.client.get(CASES_URL, {"scope": "branch"})
+        self.assertEqual(listed.status_code, 200, listed.data)
+        case = VisitorFollowUpCase.objects.get(prospect=prospect)
+        self.assertIn(case.case_status, OPEN_CASE_STATUSES)
+        self.assertIn(case.id, [row["id"] for row in listed.data["results"]])
+
     def test_mark_low_priority_resume_and_exclude_from_needs_attention(self):
         old = church_today_safe() - timedelta(days=20)
         prospect = self._invite_prospect(
@@ -753,6 +814,58 @@ class VisitorFollowUpWorkflowTests(APITestCase):
         self.assertEqual(response.status_code, 200, response.data)
         ids = [row["id"] for row in response.data["results"]]
         self.assertLess(ids.index(alpha_case.id), ids.index(zebra_case.id))
+
+    def test_list_and_summary_respect_branch_filter(self):
+        other_branch = Branch.objects.create(
+            name="Other VFU",
+            code="OT-VFU",
+            is_active=True,
+        )
+        other_inviter = Person.objects.create_user(
+            username="other_branch_inviter_vfu",
+            password="pass12345",
+            first_name="Ora",
+            last_name="Other",
+            role="MEMBER",
+            status="ACTIVE",
+            water_baptism_date=date(2020, 1, 1),
+            branch=other_branch,
+        )
+        local = self._invite_prospect(first_name="Local", last_name="Visitor")
+        foreign = Prospect.objects.create(
+            first_name="Foreign",
+            last_name="Visitor",
+            invited_by=other_inviter,
+            pipeline_stage=Prospect.PipelineStage.INVITED,
+            date_first_invited=church_today_safe(),
+            last_activity_date=church_today_safe(),
+        )
+        ensure_visitor_follow_up_case(foreign)
+        local_case = VisitorFollowUpCase.objects.get(prospect=local)
+        foreign_case = VisitorFollowUpCase.objects.get(prospect=foreign)
+
+        self.client.force_authenticate(self.admin)
+        listed = self.client.get(
+            CASES_URL,
+            {"scope": "branch", "branch": self.branch.id},
+        )
+        self.assertEqual(listed.status_code, 200, listed.data)
+        ids = [row["id"] for row in listed.data["results"]]
+        self.assertIn(local_case.id, ids)
+        self.assertNotIn(foreign_case.id, ids)
+
+        summary = self.client.get(
+            f"{CASES_URL}summary/",
+            {"scope": "branch", "branch": self.branch.id},
+        )
+        self.assertEqual(summary.status_code, 200, summary.data)
+        self.assertEqual(summary.data["open_caseload"], listed.data["count"])
+
+        all_branches = self.client.get(CASES_URL, {"scope": "branch"})
+        self.assertEqual(all_branches.status_code, 200, all_branches.data)
+        all_ids = [row["id"] for row in all_branches.data["results"]]
+        self.assertIn(local_case.id, all_ids)
+        self.assertIn(foreign_case.id, all_ids)
 
     def test_mark_deceased_closes_case_and_updates_person(self):
         from apps.evangelism.services import mark_prospect_attended

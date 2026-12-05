@@ -108,6 +108,7 @@ from .services import (
     build_people_tally_cluster_rows,
     build_people_tally_cord_rows,
     people_tally_date_window_q,
+    people_tally_followed_up_id_sets,
     people_tally_id_sets,
     people_tally_unlinked_invited_prospect_ids,
     is_uncorded_cord_param,
@@ -1884,6 +1885,33 @@ class EvangelismWeeklyReportViewSet(viewsets.ModelViewSet):
             )
         )
 
+        follow_up_qs = FollowUpTask.objects.filter(
+            status=FollowUpTask.Status.COMPLETED,
+            completed_date__isnull=False,
+        )
+        if branch_id is not None:
+            follow_up_qs = follow_up_qs.filter(
+                prospect_id__in=Prospect.objects.filter(
+                    _prospect_branch_q(branch_id)
+                ).values("id")
+            )
+        if cluster_id is not None:
+            follow_up_qs = follow_up_qs.filter(
+                Q(prospect__inviter_cluster_id=cluster_id)
+                | Q(prospect__endorsed_cluster_id=cluster_id)
+                | Q(prospect__person__clusters__id=cluster_id)
+            )
+        elif eg_id is not None:
+            follow_up_qs = follow_up_qs.filter(prospect__evangelism_group_id=eg_id)
+        elif group_person_ids is not None:
+            gp_ids = group_person_ids or frozenset()
+            follow_up_qs = (
+                follow_up_qs.filter(prospect__person_id__in=gp_ids)
+                if gp_ids
+                else follow_up_qs.none()
+            )
+        years.update(follow_up_qs.dates("completed_date", "year"))
+
         current_year = church_today().year
         sorted_years = sorted(
             {current_year, *(value.year for value in years)},
@@ -1917,6 +1945,7 @@ class EvangelismWeeklyReportViewSet(viewsets.ModelViewSet):
         valid_metrics = {
             "invited",
             "attended",
+            "followed_up",
             "students",
             "baptized",
             "received_hg",
@@ -1927,8 +1956,8 @@ class EvangelismWeeklyReportViewSet(viewsets.ModelViewSet):
             return Response(
                 {
                     "detail": (
-                        "metric must be one of invited, attended, students, "
-                        "baptized, received_hg, reached, unique_hc."
+                        "metric must be one of invited, attended, followed_up, "
+                        "students, baptized, received_hg, reached, unique_hc."
                     )
                 },
                 status=status.HTTP_400_BAD_REQUEST,
@@ -2074,6 +2103,75 @@ class EvangelismWeeklyReportViewSet(viewsets.ModelViewSet):
                 date_attr="date_first_attended",
                 cord_cluster_id=cord_scope,
             )
+        elif metric == "followed_up":
+            from django.db.models import Max
+
+            followed_sets = people_tally_followed_up_id_sets(
+                year=year_int,
+                months=months,
+                weeks=weeks,
+                base_qs=base_people,
+                branch_id=branch_id,
+                cluster_id=cluster_id if isinstance(cluster_id, int) else None,
+                evangelism_group_id=eg_id,
+                unclustered=unclustered,
+            )
+            person_ids = followed_sets["followed_up"]
+            prospect_ids = (
+                followed_sets["followed_up_prospects"]
+                if include_unlinked_invited_prospects
+                else set()
+            )
+            completed_in_window = FollowUpTask.objects.filter(
+                status=FollowUpTask.Status.COMPLETED,
+                completed_date__isnull=False,
+            ).filter(
+                people_tally_date_window_q(
+                    "completed_date",
+                    year=year_int,
+                    months=months,
+                    weeks=weeks,
+                )
+            )
+            person_date_map = {
+                person_id: latest
+                for person_id, latest in completed_in_window.filter(
+                    prospect__person_id__in=person_ids
+                )
+                .values("prospect__person_id")
+                .annotate(latest=Max("completed_date"))
+                .values_list("prospect__person_id", "latest")
+            }
+            prospect_date_map = {
+                prospect_id: latest
+                for prospect_id, latest in completed_in_window.filter(
+                    prospect_id__in=prospect_ids
+                )
+                .values("prospect_id")
+                .annotate(latest=Max("completed_date"))
+                .values_list("prospect_id", "latest")
+            }
+            rows = self._serialize_people_rows(
+                base_people.filter(id__in=person_ids).order_by(
+                    "first_name", "last_name", "username"
+                ),
+                metric,
+                date_map=person_date_map,
+                cord_cluster_id=cord_scope,
+            )
+            if prospect_ids:
+                prospect_rows = self._serialize_prospect_rows(
+                    Prospect.objects.filter(id__in=prospect_ids).order_by(
+                        "first_name", "last_name", "id"
+                    ),
+                    metric,
+                    cord_cluster_id=cord_scope,
+                )
+                for row in prospect_rows:
+                    row["event_date"] = self._to_date(
+                        prospect_date_map.get(row["id"])
+                    )
+                rows = list(rows) + prospect_rows
         elif metric == "students":
             students_qs = base_people.filter(
                 people_tally_date_window_q(
@@ -2660,6 +2758,12 @@ class VisitorFollowUpCaseViewSet(viewsets.ModelViewSet):
             ensure_visitor_follow_up_for_inviter(
                 self.request.user, updated_by=self.request.user
             )
+        # Lazy backfill: prospects with follow-up tasks but no VisitorFollowUpCase
+        # (otherwise F/U tally can show them while My Visitors cannot).
+        if self.action == "list":
+            from .visitor_follow_up import ensure_visitor_follow_up_for_task_orphans
+
+            ensure_visitor_follow_up_for_task_orphans(updated_by=self.request.user)
 
         queryset = filter_visitor_follow_up_cases_for_user(
             self.request.user, queryset, scope=scope
@@ -2668,6 +2772,20 @@ class VisitorFollowUpCaseViewSet(viewsets.ModelViewSet):
 
         # Members / non-VISITOR linked people never appear on My Visitors.
         queryset = queryset.filter(visitor_follow_up_caseload_eligible_q())
+
+        # Page header branch filter (same semantics as ProspectsBrowse).
+        branch = self.request.query_params.get("branch")
+        if branch not in (None, "", "all"):
+            try:
+                branch_id = int(branch)
+            except (TypeError, ValueError):
+                queryset = queryset.none()
+            else:
+                queryset = queryset.filter(
+                    prospect_id__in=Prospect.objects.filter(
+                        _prospect_branch_q(branch_id)
+                    ).values("id")
+                )
 
         case_status = self.request.query_params.get("case_status")
         include_closed = self.request.query_params.get("include_closed") in (
@@ -2758,6 +2876,18 @@ class VisitorFollowUpCaseViewSet(viewsets.ModelViewSet):
             VisitorFollowUpCase.objects.select_related("prospect").all(),
             scope=scope,
         ).filter(visitor_follow_up_caseload_eligible_q())
+        branch = request.query_params.get("branch")
+        if branch not in (None, "", "all"):
+            try:
+                branch_id = int(branch)
+            except (TypeError, ValueError):
+                base = base.none()
+            else:
+                base = base.filter(
+                    prospect_id__in=Prospect.objects.filter(
+                        _prospect_branch_q(branch_id)
+                    ).values("id")
+                )
         open_qs = dedupe_visitor_follow_up_cases_by_person(
             base.filter(case_status__in=OPEN_CASE_STATUSES)
         )

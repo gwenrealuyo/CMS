@@ -4,7 +4,7 @@ from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from apps.clusters.models import Cluster, ClusterCord, ClusterCordMembership
-from apps.evangelism.models import Prospect
+from apps.evangelism.models import FollowUpTask, Prospect
 from apps.people.models import Branch, Person
 from core.datetime_utils import church_today
 
@@ -554,3 +554,140 @@ class PeopleTallyAPITests(APITestCase):
         self.assertEqual(row["entity_type"], "prospect")
         self.assertEqual(row["id"], prospect.id)
         self.assertEqual(row["first_name"], "Una")
+
+    def _completed_follow_up_task(self, prospect, *, completed_date, status=None):
+        return FollowUpTask.objects.create(
+            prospect=prospect,
+            assigned_to=self.admin,
+            task_type=FollowUpTask.TaskType.PHONE_CALL,
+            due_date=completed_date,
+            completed_date=completed_date,
+            status=status or FollowUpTask.Status.COMPLETED,
+            created_by=self.admin,
+        )
+
+    def test_followed_up_counts_distinct_visitor_once(self):
+        inviter = self._person("fu_inviter", role="MEMBER", first_name="Inviter")
+        visitor = self._person("fu_visitor", role="VISITOR", first_name="Followed")
+        self.east.members.add(visitor)
+        prospect = Prospect.objects.create(
+            first_name="Followed",
+            last_name="Visitor",
+            invited_by=inviter,
+            inviter_cluster=self.east,
+            person=visitor,
+            pipeline_stage=Prospect.PipelineStage.ATTENDED,
+            date_first_invited=date(self.year, 4, 1),
+            is_dropped_off=False,
+        )
+        self._completed_follow_up_task(prospect, completed_date=date(self.year, 4, 10))
+        self._completed_follow_up_task(prospect, completed_date=date(self.year, 4, 20))
+        # Outside window / non-completed should not add extra visitors.
+        self._completed_follow_up_task(prospect, completed_date=date(self.year, 5, 2))
+        self._completed_follow_up_task(
+            prospect,
+            completed_date=date(self.year, 4, 15),
+            status=FollowUpTask.Status.PENDING,
+        )
+        cancelled = self._completed_follow_up_task(
+            prospect,
+            completed_date=date(self.year, 4, 16),
+            status=FollowUpTask.Status.CANCELLED,
+        )
+        cancelled.completed_date = date(self.year, 4, 16)
+        cancelled.save(update_fields=["completed_date"])
+
+        response = self.client.get(
+            TALLY_URL,
+            {"year": self.year, "branch": self.branch.id},
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        april = self._row_for_month(response.data, 4)
+        self.assertEqual(april["followed_up_count"], 1)
+        # Followed up alone does not contribute to Unique HC.
+        self.assertEqual(april["unique_hc_count"], 0)
+        may = self._row_for_month(response.data, 5)
+        self.assertEqual(may["followed_up_count"], 1)
+
+        detail = self.client.get(
+            DETAIL_URL,
+            {
+                "year": self.year,
+                "branch": self.branch.id,
+                "month": 4,
+                "metric": "followed_up",
+            },
+        )
+        self.assertEqual(detail.status_code, 200, detail.data)
+        self.assertEqual(detail.data["count"], 1)
+        row = detail.data["results"][0]
+        self.assertEqual(row["entity_type"], "person")
+        self.assertEqual(row["id"], visitor.id)
+        self.assertEqual(row["event_date"], "2026-04-20")
+
+    def test_followed_up_unlinked_prospect_and_cluster_placement(self):
+        inviter = self._person("fu_unlinked_inviter", role="MEMBER")
+        prospect = Prospect.objects.create(
+            first_name="Unlinked",
+            last_name="Followed",
+            invited_by=inviter,
+            inviter_cluster=self.west,
+            pipeline_stage=Prospect.PipelineStage.INVITED,
+            date_first_invited=date(self.year, 6, 3),
+            is_dropped_off=False,
+        )
+        self._completed_follow_up_task(prospect, completed_date=date(self.year, 6, 12))
+
+        response = self.client.get(
+            TALLY_URL,
+            {"year": self.year, "branch": self.branch.id},
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        june = self._row_for_month(response.data, 6)
+        self.assertEqual(june["followed_up_count"], 1)
+        self.assertEqual(june["unique_hc_count"], 0)
+
+        cluster_mode = self.client.get(
+            TALLY_URL,
+            {
+                "year": self.year,
+                "branch": self.branch.id,
+                "group_by": "cluster",
+                "months": "6",
+            },
+        )
+        self.assertEqual(cluster_mode.status_code, 200, cluster_mode.data)
+        west_row = self._row_for_kind(cluster_mode.data, "cluster", self.west.id)
+        east_row = self._row_for_kind(cluster_mode.data, "cluster", self.east.id)
+        self.assertEqual(west_row["followed_up_count"], 1)
+        self.assertEqual(east_row["followed_up_count"], 0)
+
+        cord_mode = self.client.get(
+            TALLY_URL,
+            {
+                "year": self.year,
+                "branch": self.branch.id,
+                "group_by": "cord",
+                "months": "6",
+            },
+        )
+        self.assertEqual(cord_mode.status_code, 200, cord_mode.data)
+        uncorded = self._row_for_kind(cord_mode.data, "uncorded")
+        self.assertEqual(uncorded["followed_up_count"], 1)
+
+        detail = self.client.get(
+            DETAIL_URL,
+            {
+                "year": self.year,
+                "branch": self.branch.id,
+                "month": 6,
+                "metric": "followed_up",
+                "cluster": self.west.id,
+            },
+        )
+        self.assertEqual(detail.status_code, 200, detail.data)
+        self.assertEqual(detail.data["count"], 1)
+        row = detail.data["results"][0]
+        self.assertEqual(row["entity_type"], "prospect")
+        self.assertEqual(row["id"], prospect.id)
+        self.assertEqual(row["event_date"], "2026-06-12")

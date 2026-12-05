@@ -1331,6 +1331,7 @@ class EvangelismPeopleTallySerializer(serializers.Serializer):
     year = serializers.IntegerField()
     invited_count = serializers.IntegerField()
     attended_count = serializers.IntegerField()
+    followed_up_count = serializers.IntegerField()
     students_count = serializers.IntegerField()
     baptized_count = serializers.IntegerField()
     received_hg_count = serializers.IntegerField()
@@ -1705,7 +1706,10 @@ class FollowUpTaskSerializer(serializers.ModelSerializer):
         return attrs
 
     def create(self, validated_data):
-        from .visitor_follow_up import sync_visitor_case_status_from_tasks
+        from .visitor_follow_up import (
+            ensure_visitor_follow_up_case,
+            sync_visitor_case_status_from_tasks,
+        )
 
         prospect = validated_data["prospect"]
         if not validated_data.get("assigned_to"):
@@ -1715,7 +1719,9 @@ class FollowUpTaskSerializer(serializers.ModelSerializer):
                 {"assigned_to_id": "Assignee is required when the prospect has no inviter."}
             )
         if not validated_data.get("case"):
-            case = getattr(prospect, "visitor_follow_up_case", None)
+            case = ensure_visitor_follow_up_case(prospect)
+            if case is None:
+                case = getattr(prospect, "visitor_follow_up_case", None)
             if case is not None:
                 validated_data["case"] = case
         task = super().create(validated_data)

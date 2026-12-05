@@ -922,6 +922,83 @@ def people_tally_unlinked_invited_prospect_ids(
     return set(qs.values_list("id", flat=True))
 
 
+PEOPLE_TALLY_PROSPECT_SET_KEYS = frozenset({"invited_prospects", "followed_up_prospects"})
+
+
+def people_tally_followed_up_id_sets(
+    *,
+    year: int,
+    months: Sequence[int],
+    base_qs,
+    branch_id: Optional[int] = None,
+    cluster_id: Optional[int] = None,
+    evangelism_group_id: Optional[int] = None,
+    unclustered: bool = False,
+    weeks: Optional[Sequence[int]] = None,
+) -> Dict[str, Set[int]]:
+    """Distinct visitors with ≥1 completed FollowUpTask in the tally window.
+
+    Linked prospects contribute Person PKs (``followed_up``); still-unlinked
+    non-dropped prospects contribute Prospect PKs (``followed_up_prospects``).
+    Multiple completed tasks for the same visitor still count once.
+    """
+    month_list = list(months)
+    empty = {"followed_up": set(), "followed_up_prospects": set()}
+    if not weeks and not month_list:
+        return empty
+
+    completed_tasks = FollowUpTask.objects.filter(
+        status=FollowUpTask.Status.COMPLETED,
+        completed_date__isnull=False,
+    ).filter(
+        people_tally_date_window_q(
+            "completed_date",
+            year=year,
+            months=month_list,
+            weeks=weeks,
+        )
+    )
+    prospect_ids_with_completion = set(
+        completed_tasks.values_list("prospect_id", flat=True).distinct()
+    )
+    if not prospect_ids_with_completion:
+        return empty
+
+    linked_person_ids = set(
+        Prospect.objects.filter(
+            id__in=prospect_ids_with_completion,
+            person_id__isnull=False,
+        ).values_list("person_id", flat=True)
+    )
+    scoped_person_ids = set(base_qs.values_list("id", flat=True))
+    followed_up = linked_person_ids & scoped_person_ids
+
+    unlinked_qs = Prospect.objects.filter(
+        id__in=prospect_ids_with_completion,
+        person__isnull=True,
+        is_dropped_off=False,
+    )
+    if branch_id is not None:
+        unlinked_qs = unlinked_qs.filter(_prospect_branch_q(branch_id))
+    if unclustered:
+        unlinked_qs = unlinked_qs.filter(
+            inviter_cluster__isnull=True,
+            endorsed_cluster__isnull=True,
+        )
+    elif cluster_id is not None:
+        unlinked_qs = unlinked_qs.filter(
+            Q(inviter_cluster_id=cluster_id) | Q(endorsed_cluster_id=cluster_id)
+        )
+    elif evangelism_group_id is not None:
+        unlinked_qs = unlinked_qs.filter(evangelism_group_id=evangelism_group_id)
+    followed_up_prospects = set(unlinked_qs.values_list("id", flat=True))
+
+    return {
+        "followed_up": followed_up,
+        "followed_up_prospects": followed_up_prospects,
+    }
+
+
 def people_tally_id_sets(
     *,
     year: int,
@@ -936,8 +1013,10 @@ def people_tally_id_sets(
 ) -> Dict[str, Set[int]]:
     """ID sets for each people-tally column over the given months/weeks.
 
-    Person-keyed sets use Person PKs. ``invited_prospects`` uses Prospect PKs for
-    still-unlinked invites and must not be mixed into person membership lookups.
+    Person-keyed sets use Person PKs. ``invited_prospects`` and
+    ``followed_up_prospects`` use Prospect PKs for still-unlinked rows and must
+    not be mixed into person membership lookups. Followed-up is not part of
+    Unique HC.
     """
     month_list = list(months)
     scoped_qs = base_qs
@@ -976,6 +1055,16 @@ def people_tally_id_sets(
             )
         )
         .values_list("id", flat=True)
+    )
+    followed_up_sets = people_tally_followed_up_id_sets(
+        year=year,
+        months=month_list,
+        weeks=weeks,
+        base_qs=scoped_qs,
+        branch_id=branch_id,
+        cluster_id=cluster_id,
+        evangelism_group_id=evangelism_group_id,
+        unclustered=unclustered,
     )
     students_ids = person_ids_with_ncc_sessions_for_months(
         year=year,
@@ -1031,6 +1120,8 @@ def people_tally_id_sets(
         "invited": invited_ids,
         "invited_prospects": invited_prospect_ids,
         "attended": attended_ids,
+        "followed_up": followed_up_sets["followed_up"],
+        "followed_up_prospects": followed_up_sets["followed_up_prospects"],
         "students": students_ids,
         "baptized": baptized_ids,
         "received_hg": received_hg_ids,
@@ -1040,12 +1131,15 @@ def people_tally_id_sets(
 
 
 def people_tally_counts_from_ids(id_sets: Dict[str, Set[int]]) -> Dict[str, int]:
-    # Unlinked prospects only fill Invited. Unique HC and other milestones are
-    # Person-profile based (after attend, tally reads Person dates only).
+    # Unlinked prospects fill Invited and Followed up. Unique HC and other
+    # harvest milestones are Person-profile based.
     invited_prospects = id_sets.get("invited_prospects") or set()
+    followed_up_prospects = id_sets.get("followed_up_prospects") or set()
     return {
         "invited_count": len(id_sets["invited"]) + len(invited_prospects),
         "attended_count": len(id_sets["attended"]),
+        "followed_up_count": len(id_sets.get("followed_up") or set())
+        + len(followed_up_prospects),
         "students_count": len(id_sets["students"]),
         "baptized_count": len(id_sets["baptized"]),
         "received_hg_count": len(id_sets["received_hg"]),
@@ -1055,10 +1149,10 @@ def people_tally_counts_from_ids(id_sets: Dict[str, Set[int]]) -> Dict[str, int]
 
 
 def _person_id_sets_only(id_sets: Dict[str, Set[int]]) -> Set[int]:
-    """Union of person-keyed tally sets (excludes invited_prospects)."""
+    """Union of person-keyed tally sets (excludes prospect-keyed sets)."""
     person_ids: Set[int] = set()
     for key, ids in id_sets.items():
-        if key == "invited_prospects":
+        if key in PEOPLE_TALLY_PROSPECT_SET_KEYS:
             continue
         person_ids |= ids
     return person_ids
@@ -1139,7 +1233,7 @@ def _subset_ids_for_clusters(
 
     result: Dict[str, Set[int]] = {}
     for key, ids in id_sets.items():
-        if key == "invited_prospects":
+        if key in PEOPLE_TALLY_PROSPECT_SET_KEYS:
             result[key] = {pid for pid in ids if matches_prospect(pid)}
         else:
             result[key] = {pid for pid in ids if matches_person(pid)}
@@ -1169,7 +1263,8 @@ def build_people_tally_cluster_rows(
     )
     all_ids = _person_id_sets_only(id_sets)
     prospect_cluster_ids = _prospect_cluster_ids_map(
-        id_sets.get("invited_prospects") or set()
+        (id_sets.get("invited_prospects") or set())
+        | (id_sets.get("followed_up_prospects") or set())
     )
 
     person_cluster_ids: Dict[int, Set[int]] = defaultdict(set)
@@ -1293,7 +1388,9 @@ def build_people_tally_cord_rows(
         branch_id=branch_id,
     )
     all_ids = _person_id_sets_only(id_sets)
-    invited_prospects = id_sets.get("invited_prospects") or set()
+    unlinked_prospects = (id_sets.get("invited_prospects") or set()) | (
+        id_sets.get("followed_up_prospects") or set()
+    )
 
     person_cord = _person_active_cord_map(
         branch_id=branch_id,
@@ -1310,7 +1407,7 @@ def build_people_tally_cord_rows(
         subset = {
             key: (
                 set()
-                if key == "invited_prospects"
+                if key in PEOPLE_TALLY_PROSPECT_SET_KEYS
                 else ids & cord_member_ids.get(cord.id, set())
             )
             for key, ids in id_sets.items()
@@ -1332,10 +1429,14 @@ def build_people_tally_cord_rows(
 
     corded_ids = set(person_cord.keys())
     uncorded = {
-        key: (set(ids) if key == "invited_prospects" else ids - corded_ids)
+        key: (
+            set(ids)
+            if key in PEOPLE_TALLY_PROSPECT_SET_KEYS
+            else ids - corded_ids
+        )
         for key, ids in id_sets.items()
     }
-    if any(uncorded.values()) or invited_prospects:
+    if any(uncorded.values()) or unlinked_prospects:
         rows.append(
             {
                 "month": None,

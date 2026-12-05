@@ -2332,6 +2332,7 @@ export default function EvangelismPage() {
           <MyVisitorsRoster
             canUseOversightScope={canUseMyVisitorsOversight}
             defaultScope="mine"
+            branch={tallyBranch}
           />
         )}
 

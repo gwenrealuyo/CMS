@@ -51,6 +51,8 @@ const SORT_OPTIONS: { value: SortKey; label: string }[] = [
 type Props = {
   canUseOversightScope?: boolean;
   defaultScope?: Scope;
+  /** Page-header branch id; "" means all branches. */
+  branch?: number | "";
 };
 
 type TaskDraft = {
@@ -126,6 +128,7 @@ function unwrapCount(payload: unknown, fallback: number): number {
 export default function MyVisitorsRoster({
   canUseOversightScope = false,
   defaultScope = "mine",
+  branch = "",
 }: Props) {
   const [scope, setScope] = useState<Scope>(defaultScope);
   const [rows, setRows] = useState<VisitorFollowUpCase[]>([]);
@@ -179,7 +182,7 @@ export default function MyVisitorsRoster({
   useEffect(() => {
     setCurrentPage(1);
     setMobileDetailOpen(false);
-  }, [scope, filter, sortKey, debouncedSearch, itemsPerPage]);
+  }, [scope, filter, sortKey, branch, debouncedSearch, itemsPerPage]);
 
   useEffect(() => {
     if (currentPage > totalPages) {
@@ -228,9 +231,12 @@ export default function MyVisitorsRoster({
       if (filter === "needs") params.needs_attention = true;
       if (filter === "low_priority") params.case_status = "NO_ACTION";
       if (debouncedSearch) params.search = debouncedSearch;
+      if (branch !== "") params.branch = branch;
+      const summaryParams: { scope: Scope; branch?: number } = { scope };
+      if (branch !== "") summaryParams.branch = branch;
       const [listRes, summaryRes] = await Promise.all([
         evangelismApi.listVisitorFollowUpCases(params),
-        evangelismApi.getVisitorFollowUpSummary({ scope }),
+        evangelismApi.getVisitorFollowUpSummary(summaryParams),
       ]);
       const list = unwrapList(listRes.data);
       const count = unwrapCount(listRes.data, list.length);
@@ -254,7 +260,7 @@ export default function MyVisitorsRoster({
     } finally {
       setLoading(false);
     }
-  }, [scope, filter, sortKey, debouncedSearch, currentPage, itemsPerPage]);
+  }, [scope, filter, sortKey, branch, debouncedSearch, currentPage, itemsPerPage]);
 
   useEffect(() => {
     void load();

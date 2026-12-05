@@ -190,6 +190,7 @@ export interface EvangelismPeopleTallyRow {
   year: number;
   invited_count: number;
   attended_count: number;
+  followed_up_count: number;
   students_count: number;
   baptized_count: number;
   received_hg_count: number;
@@ -212,6 +213,7 @@ export interface EvangelismPeopleTallyRow {
 export type EvangelismTallyDrilldownMetric =
   | "invited"
   | "attended"
+  | "followed_up"
   | "students"
   | "baptized"
   | "received_hg"

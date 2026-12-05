@@ -2681,7 +2681,15 @@ export const evangelismApi = {
     month?: number;
     months?: string;
     week_number?: string;
-    metric: "invited" | "attended" | "students" | "baptized" | "received_hg" | "reached" | "unique_hc";
+    metric:
+      | "invited"
+      | "attended"
+      | "followed_up"
+      | "students"
+      | "baptized"
+      | "received_hg"
+      | "reached"
+      | "unique_hc";
     page?: number;
     page_size?: number;
   }) =>
@@ -2789,6 +2797,7 @@ export const evangelismApi = {
     ),
   getVisitorFollowUpSummary: (params?: {
     scope?: string;
+    branch?: number | string;
   }) =>
     api.get<any>("/evangelism/visitor-follow-up-cases/summary/", { params }),
 

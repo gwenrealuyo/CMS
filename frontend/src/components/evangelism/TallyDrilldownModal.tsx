@@ -56,6 +56,8 @@ export default function TallyDrilldownModal({
         return "Invited";
       case "attended":
         return "Attended";
+      case "followed_up":
+        return "Followed up";
       case "students":
         return "NCC";
       case "baptized":

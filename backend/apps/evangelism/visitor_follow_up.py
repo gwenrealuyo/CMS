@@ -379,6 +379,36 @@ def ensure_visitor_follow_up_for_inviter(inviter, *, updated_by=None) -> int:
     return count
 
 
+def ensure_visitor_follow_up_for_task_orphans(*, updated_by=None) -> int:
+    """
+    Lazy backfill: open cases for prospects that have FollowUpTasks but no case.
+
+    Also attaches orphan tasks (case null) to the ensured case so My Visitors
+    and tally drill-down stay consistent.
+    """
+    from .models import FollowUpTask
+
+    orphan_prospect_ids = (
+        FollowUpTask.objects.filter(prospect__visitor_follow_up_case__isnull=True)
+        .values_list("prospect_id", flat=True)
+        .distinct()
+    )
+    count = 0
+    for prospect in (
+        Prospect.objects.filter(id__in=orphan_prospect_ids)
+        .select_related("person", "person__lesson_enrollment", "invited_by")
+        .iterator()
+    ):
+        case = ensure_visitor_follow_up_case(prospect, updated_by=updated_by)
+        if case is None:
+            continue
+        FollowUpTask.objects.filter(prospect=prospect, case__isnull=True).update(
+            case=case
+        )
+        count += 1
+    return count
+
+
 def linked_person_blocks_visitor_follow_up(person) -> bool:
     """
     Linked Person must still be a living VISITOR.

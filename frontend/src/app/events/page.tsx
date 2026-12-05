@@ -817,8 +817,8 @@ export default function EventsPage() {
     (canWriteEventsAccess || (canRequestBooking && isOwnViewEvent));
   const canDeleteViewEvent =
     Boolean(viewEditEvent) &&
-    (userCanHardDelete ||
-      (Boolean(viewEditEvent?.is_recurring) && canWriteEventsAccess) ||
+    (canWriteEventsAccess ||
+      userCanHardDelete ||
       (canRequestBooking &&
         isOwnViewEvent &&
         viewEditEvent?.booking_status === "pending"));

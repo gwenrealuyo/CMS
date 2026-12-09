@@ -106,7 +106,7 @@ const DEFAULT_VALUES: MinistryFormValues = {
   meeting_schedule_time: "",
   meeting_schedule_window: "",
   meeting_schedule_notes: "",
-  default_call_offset_minutes: "0",
+  default_call_offset_minutes: "60",
   default_release_offset_minutes: "0",
   communication_channel: "",
   is_active: true,
@@ -213,7 +213,7 @@ export default function MinistryForm({
       meeting_schedule_window: scheduleWindow,
       meeting_schedule_notes: scheduleNotes,
       default_call_offset_minutes: String(
-        initialData.default_call_offset_minutes ?? 0,
+        initialData.default_call_offset_minutes ?? 60,
       ),
       default_release_offset_minutes: String(
         initialData.default_release_offset_minutes ?? 0,
@@ -301,7 +301,7 @@ export default function MinistryForm({
         meeting_schedule_window: scheduleWindow,
         meeting_schedule_notes: scheduleNotes,
         default_call_offset_minutes: String(
-          initialData.default_call_offset_minutes ?? 0,
+          initialData.default_call_offset_minutes ?? 60,
         ),
         default_release_offset_minutes: String(
           initialData.default_release_offset_minutes ?? 0,

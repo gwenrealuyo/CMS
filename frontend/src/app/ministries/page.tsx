@@ -883,6 +883,20 @@ export default function MinistriesPage() {
               setIsViewOpen(false);
               setViewMinistry(null);
             }}
+            onRefresh={
+              viewMinistry
+                ? async () => {
+                    try {
+                      const response = await ministriesApi.retrieve(
+                        viewMinistry.id,
+                      );
+                      setViewMinistry(response.data);
+                    } catch (error) {
+                      console.error("Failed to refresh ministry", error);
+                    }
+                  }
+                : undefined
+            }
           />
         ) : null}
       </Modal>

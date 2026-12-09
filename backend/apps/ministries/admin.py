@@ -2,11 +2,13 @@ from django.contrib import admin
 
 from .models import (
     DutyAssignment,
+    DutyException,
     DutySwapRequest,
     MemberBlackout,
     Ministry,
     MinistryDuty,
     MinistryMember,
+    MinistryPosition,
 )
 
 
@@ -66,3 +68,17 @@ class DutySwapRequestAdmin(admin.ModelAdmin):
     list_display = ("assignment", "requested_by", "proposed_replacement", "status", "created_at")
     list_filter = ("status",)
     raw_id_fields = ("assignment", "requested_by", "proposed_replacement", "reviewed_by")
+
+
+@admin.register(MinistryPosition)
+class MinistryPositionAdmin(admin.ModelAdmin):
+    list_display = ("ministry", "name", "sort_order")
+    list_filter = ("ministry",)
+    search_fields = ("name", "ministry__name")
+
+
+@admin.register(DutyException)
+class DutyExceptionAdmin(admin.ModelAdmin):
+    list_display = ("member", "ministry", "pattern", "weekday", "week_of_month", "reason")
+    list_filter = ("pattern",)
+    raw_id_fields = ("member", "ministry", "created_by")

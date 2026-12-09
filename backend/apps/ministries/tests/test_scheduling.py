@@ -211,6 +211,28 @@ class GenerateDutiesTests(SchedulingTestBase):
         again = self.client.post("/api/ministries/duties/generate/", payload, format="json")
         self.assertEqual(again.data["created"], 0)
 
+    def test_generate_uses_explicit_call_and_release_times(self):
+        self.client.force_authenticate(self.coord)
+        resp = self.client.post(
+            "/api/ministries/duties/generate/",
+            {
+                "ministry": self.worship.pk,
+                "event": self.event.pk,
+                "start_date": "2026-12-01",
+                "end_date": "2026-12-14",
+                "slots_needed": 1,
+                "call_time": "08:00:00",
+                "release_time": "12:00:00",
+            },
+            format="json",
+        )
+        self.assertEqual(resp.status_code, 201, resp.data)
+        first = MinistryDuty.objects.filter(ministry=self.worship).order_by(
+            "call_time"
+        ).first()
+        self.assertEqual(first.call_time, local(2026, 12, 6, 8, 0))
+        self.assertEqual(first.release_time, local(2026, 12, 6, 12, 0))
+
     def test_non_coordinator_cannot_generate(self):
         self.client.force_authenticate(self.ushers_coord)
         resp = self.client.post(
@@ -232,17 +254,42 @@ class RespondAndSwapTests(SchedulingTestBase):
         self.duty = self._duty(self.worship, local(2026, 12, 6, 7), local(2026, 12, 6, 11))
         self.assignment = DutyAssignment.objects.create(duty=self.duty, member=self.juan)
 
-    def test_only_assignee_can_respond(self):
-        self.client.force_authenticate(self.coord)
+    def test_assign_defaults_to_accepted(self):
+        self.assertEqual(self.assignment.status, DutyAssignmentStatus.ACCEPTED)
+
+    def test_member_can_acknowledge_without_changing_status(self):
+        self.assertIsNone(self.assignment.responded_at)
         url = f"/api/ministries/duty-assignments/{self.assignment.pk}/respond/"
-        self.assertEqual(self.client.post(url, {"status": "accepted"}).status_code, 403)
+
+        self.client.force_authenticate(self.coord)
+        self.assertEqual(
+            self.client.post(url, {"status": "acknowledged"}).status_code, 403
+        )
 
         self.client.force_authenticate(self.juan)
-        resp = self.client.post(url, {"status": "accepted"})
+        resp = self.client.post(url, {"status": "acknowledged"})
         self.assertEqual(resp.status_code, 200, resp.data)
         self.assignment.refresh_from_db()
         self.assertEqual(self.assignment.status, DutyAssignmentStatus.ACCEPTED)
         self.assertIsNotNone(self.assignment.responded_at)
+
+    def test_only_assignee_can_decline_and_rejoin(self):
+        self.client.force_authenticate(self.coord)
+        url = f"/api/ministries/duty-assignments/{self.assignment.pk}/respond/"
+        self.assertEqual(self.client.post(url, {"status": "declined"}).status_code, 403)
+
+        self.client.force_authenticate(self.juan)
+        resp = self.client.post(url, {"status": "declined"})
+        self.assertEqual(resp.status_code, 200, resp.data)
+        self.assignment.refresh_from_db()
+        self.assertEqual(self.assignment.status, DutyAssignmentStatus.DECLINED)
+        self.assertIsNotNone(self.assignment.responded_at)
+
+        # Member can rejoin after declining.
+        again = self.client.post(url, {"status": "accepted"})
+        self.assertEqual(again.status_code, 200, again.data)
+        self.assignment.refresh_from_db()
+        self.assertEqual(self.assignment.status, DutyAssignmentStatus.ACCEPTED)
 
     def test_my_schedule_lists_own_assignments_across_ministries(self):
         other = self._duty(self.ushers, local(2026, 12, 6, 8), local(2026, 12, 6, 10))
@@ -277,7 +324,7 @@ class RespondAndSwapTests(SchedulingTestBase):
         self.assignment.refresh_from_db()
         self.assertEqual(self.assignment.status, DutyAssignmentStatus.SWAPPED)
         new = DutyAssignment.objects.get(duty=self.duty, member=self.maria)
-        self.assertEqual(new.status, DutyAssignmentStatus.PENDING)
+        self.assertEqual(new.status, DutyAssignmentStatus.ACCEPTED)
         self.assertEqual(len(resp.data["warnings"]), 1)
         self.assertEqual(
             DutySwapRequest.objects.get(pk=created.data["id"]).status, "approved"
@@ -353,3 +400,383 @@ class SchedulingPermissionTests(SchedulingTestBase):
         )
         self.assertEqual(resp.status_code, 201, resp.data)
         self.assertEqual(MemberBlackout.objects.get().member, self.juan)
+
+
+class RandomAssignAndExceptionTests(SchedulingTestBase):
+    def setUp(self):
+        super().setUp()
+        self.ana = self._person("ana")
+        self.ben = self._person("ben")
+        for person in (self.ana, self.ben):
+            MinistryMember.objects.create(
+                ministry=self.worship, member=person, role=MinistryRole.TEAM_MEMBER
+            )
+        # Four Sundays in December 2026: 6, 13, 20, 27
+        self.sundays = [
+            date(2026, 12, 6),
+            date(2026, 12, 13),
+            date(2026, 12, 20),
+            date(2026, 12, 27),
+        ]
+        self.duties = [
+            self._duty(
+                self.worship,
+                local(d.year, d.month, d.day, 7, 30),
+                local(d.year, d.month, d.day, 11, 15),
+                slots_needed=1,
+                title=f"Sunday {d.isoformat()}",
+            )
+            for d in self.sundays
+        ]
+
+    def test_random_assign_preview_then_commit(self):
+        self.client.force_authenticate(self.coord)
+        preview = self.client.post(
+            "/api/ministries/duties/random-assign/",
+            {
+                "ministry": self.worship.pk,
+                "start_date": "2026-12-01",
+                "end_date": "2026-12-31",
+                "preview": True,
+            },
+            format="json",
+        )
+        self.assertEqual(preview.status_code, 200, preview.data)
+        self.assertTrue(preview.data["preview"])
+        self.assertEqual(len(preview.data["proposals"]), 4)
+        self.assertEqual(preview.data["assigned"], 0)
+        self.assertEqual(DutyAssignment.objects.filter(duty__ministry=self.worship).count(), 0)
+
+        commit = self.client.post(
+            "/api/ministries/duties/random-assign/",
+            {
+                "ministry": self.worship.pk,
+                "start_date": "2026-12-01",
+                "end_date": "2026-12-31",
+                "proposals": [
+                    {"duty_id": p["duty_id"], "member_id": p["member_id"]}
+                    for p in preview.data["proposals"]
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(commit.status_code, 200, commit.data)
+        self.assertEqual(commit.data["assigned"], 4)
+        self.assertFalse(commit.data["preview"])
+        counts = {}
+        for a in DutyAssignment.objects.filter(duty__ministry=self.worship):
+            counts[a.member_id] = counts.get(a.member_id, 0) + 1
+        # Four free members (juan, maria, ana, ben) and four slots → each gets 1
+        self.assertEqual(sorted(counts.values()), [1, 1, 1, 1])
+
+    def test_random_assign_spreads_fairly_across_month(self):
+        self.client.force_authenticate(self.coord)
+        resp = self.client.post(
+            "/api/ministries/duties/random-assign/",
+            {
+                "ministry": self.worship.pk,
+                "start_date": "2026-12-01",
+                "end_date": "2026-12-31",
+            },
+            format="json",
+        )
+        self.assertEqual(resp.status_code, 200, resp.data)
+        self.assertEqual(resp.data["assigned"], 4)
+        self.assertEqual(resp.data["unfilled_slots"], 0)
+        counts = {}
+        for a in DutyAssignment.objects.filter(duty__ministry=self.worship):
+            counts[a.member_id] = counts.get(a.member_id, 0) + 1
+        # Four free members (juan, maria, ana, ben) and four slots → each gets 1
+        self.assertEqual(sorted(counts.values()), [1, 1, 1, 1])
+
+    def test_fairness_resets_each_calendar_month(self):
+        """November load must not push a member behind for December slots."""
+        nov_duty = self._duty(
+            self.worship,
+            local(2026, 11, 8, 7, 30),
+            local(2026, 11, 8, 11, 15),
+            slots_needed=1,
+            title="November Sunday",
+        )
+        DutyAssignment.objects.create(duty=nov_duty, member=self.juan)
+        DutyAssignment.objects.create(
+            duty=self._duty(
+                self.worship,
+                local(2026, 11, 15, 7, 30),
+                local(2026, 11, 15, 11, 15),
+                slots_needed=1,
+                title="November Sunday 2",
+            ),
+            member=self.juan,
+        )
+        DutyAssignment.objects.create(
+            duty=self._duty(
+                self.worship,
+                local(2026, 11, 22, 7, 30),
+                local(2026, 11, 22, 11, 15),
+                slots_needed=1,
+                title="November Sunday 3",
+            ),
+            member=self.juan,
+        )
+
+        self.client.force_authenticate(self.coord)
+        preview = self.client.post(
+            "/api/ministries/duties/random-assign/",
+            {
+                "ministry": self.worship.pk,
+                "start_date": "2026-11-01",
+                "end_date": "2026-12-31",
+                "preview": True,
+            },
+            format="json",
+        )
+        self.assertEqual(preview.status_code, 200, preview.data)
+        dec_props = [
+            p for p in preview.data["proposals"] if p["month"] == "2026-12"
+        ]
+        self.assertEqual(len(dec_props), 4)
+        # Juan already has 3 November duties but 0 in December, so December
+        # picks should treat him as least-assigned (count 0) like everyone else.
+        juan_dec = [p for p in dec_props if p["member_id"] == self.juan.pk]
+        self.assertEqual(len(juan_dec), 1)
+        self.assertEqual(juan_dec[0]["assignment_count"], 0)
+
+    def test_random_assign_skips_blackout_and_conflict(self):
+        MemberBlackout.objects.create(
+            member=self.juan, start_date=self.sundays[0], end_date=self.sundays[0]
+        )
+        other = self._duty(
+            self.ushers,
+            local(2026, 12, 13, 8),
+            local(2026, 12, 13, 11),
+        )
+        DutyAssignment.objects.create(duty=other, member=self.maria)
+
+        self.client.force_authenticate(self.coord)
+        resp = self.client.post(
+            "/api/ministries/duties/random-assign/",
+            {
+                "ministry": self.worship.pk,
+                "start_date": "2026-12-01",
+                "end_date": "2026-12-31",
+            },
+            format="json",
+        )
+        self.assertEqual(resp.status_code, 200, resp.data)
+        assigned = {
+            (a.duty_id, a.member_id)
+            for a in DutyAssignment.objects.filter(duty__ministry=self.worship)
+        }
+        self.assertNotIn((self.duties[0].pk, self.juan.pk), assigned)
+        self.assertNotIn((self.duties[1].pk, self.maria.pk), assigned)
+
+    def test_commit_can_drop_proposals(self):
+        self.client.force_authenticate(self.coord)
+        preview = self.client.post(
+            "/api/ministries/duties/random-assign/",
+            {
+                "ministry": self.worship.pk,
+                "start_date": "2026-12-01",
+                "end_date": "2026-12-31",
+                "preview": True,
+            },
+            format="json",
+        )
+        self.assertEqual(preview.status_code, 200, preview.data)
+        # Confirm only the first proposal.
+        first = preview.data["proposals"][0]
+        commit = self.client.post(
+            "/api/ministries/duties/random-assign/",
+            {
+                "ministry": self.worship.pk,
+                "start_date": "2026-12-01",
+                "end_date": "2026-12-31",
+                "proposals": [
+                    {"duty_id": first["duty_id"], "member_id": first["member_id"]}
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(commit.status_code, 200, commit.data)
+        self.assertEqual(commit.data["assigned"], 1)
+        self.assertEqual(
+            DutyAssignment.objects.filter(duty__ministry=self.worship).count(), 1
+        )
+
+    def test_ministry_scoped_blackout_does_not_block_other_ministry(self):
+        MemberBlackout.objects.create(
+            member=self.juan,
+            ministry=self.worship,
+            start_date=self.sunday,
+            end_date=self.sunday,
+        )
+        usher_duty = self._duty(
+            self.ushers, local(2026, 12, 6, 8, 30), local(2026, 12, 6, 11)
+        )
+        resp = self._assign(usher_duty, self.juan)
+        self.assertEqual(resp.status_code, 201)
+        self.assertEqual(resp.data["warnings"], [])
+
+        worship_duty = self.duties[0]
+        resp = self._assign(worship_duty, self.juan)
+        self.assertEqual(resp.status_code, 201)
+        self.assertTrue(any(w["type"] == "blackout" for w in resp.data["warnings"]))
+
+    def test_recurring_exception_blocks_first_sunday(self):
+        from apps.ministries.models import DutyException, DutyExceptionPattern
+
+        DutyException.objects.create(
+            member=self.juan,
+            ministry=self.worship,
+            pattern=DutyExceptionPattern.NTH_WEEKDAY,
+            weekday=6,  # Sunday
+            week_of_month=1,
+            reason="Family Sunday",
+        )
+        # Dec 6 2026 is the first Sunday of December
+        resp = self._assign(self.duties[0], self.juan)
+        self.assertEqual(resp.status_code, 201)
+        self.assertTrue(any(w["type"] == "exception" for w in resp.data["warnings"]))
+
+        # Dec 13 is second Sunday — should be fine
+        resp = self._assign(self.duties[1], self.juan)
+        self.assertEqual(resp.status_code, 201)
+        self.assertFalse(any(w["type"] == "exception" for w in resp.data["warnings"]))
+
+    def test_coordinator_can_create_blackout_for_roster_member(self):
+        self.client.force_authenticate(self.coord)
+        resp = self.client.post(
+            "/api/ministries/blackouts/",
+            {
+                "member_id": self.juan.pk,
+                "ministry": self.worship.pk,
+                "start_date": "2026-12-20",
+                "end_date": "2026-12-20",
+                "reason": "Training",
+            },
+            format="json",
+        )
+        self.assertEqual(resp.status_code, 201, resp.data)
+        blackout = MemberBlackout.objects.get()
+        self.assertEqual(blackout.member_id, self.juan.pk)
+        self.assertEqual(blackout.created_by_id, self.coord.pk)
+
+    def test_member_cannot_create_blackout_for_someone_else(self):
+        self.client.force_authenticate(self.juan)
+        resp = self.client.post(
+            "/api/ministries/blackouts/",
+            {
+                "member_id": self.maria.pk,
+                "start_date": "2026-12-20",
+                "end_date": "2026-12-20",
+            },
+            format="json",
+        )
+        self.assertEqual(resp.status_code, 403)
+
+    def test_non_coordinator_cannot_random_assign(self):
+        self.client.force_authenticate(self.juan)
+        resp = self.client.post(
+            "/api/ministries/duties/random-assign/",
+            {
+                "ministry": self.worship.pk,
+                "start_date": "2026-12-01",
+                "end_date": "2026-12-31",
+            },
+            format="json",
+        )
+        self.assertIn(resp.status_code, (403, 404))
+
+    def test_random_fill_single_duty(self):
+        self.client.force_authenticate(self.coord)
+        duty = self.duties[0]
+        duty.slots_needed = 2
+        duty.save(update_fields=["slots_needed"])
+        resp = self.client.post(f"/api/ministries/duties/{duty.pk}/random-fill/")
+        self.assertEqual(resp.status_code, 200, resp.data)
+        self.assertEqual(resp.data["assigned"], 2)
+
+
+class PositionLockTests(SchedulingTestBase):
+    def setUp(self):
+        super().setUp()
+        from apps.ministries.models import MinistryPosition
+
+        self.pre = MinistryPosition.objects.create(
+            ministry=self.worship, name="Pre-service", sort_order=1
+        )
+        self.post = MinistryPosition.objects.create(
+            ministry=self.worship, name="Post-service", sort_order=2
+        )
+        self.pre_duty = self._duty(
+            self.worship,
+            local(2026, 12, 6, 7, 30),
+            local(2026, 12, 6, 9),
+            position=self.pre,
+            title="Pre",
+            slots_needed=1,
+        )
+        self.post_duty = self._duty(
+            self.worship,
+            local(2026, 12, 6, 11),
+            local(2026, 12, 6, 12),
+            position=self.post,
+            title="Post",
+            slots_needed=1,
+        )
+        membership = MinistryMember.objects.get(ministry=self.worship, member=self.juan)
+        membership.allowed_positions.set([self.post])
+
+    def test_locked_member_warned_on_wrong_position(self):
+        resp = self._assign(self.pre_duty, self.juan)
+        self.assertEqual(resp.status_code, 201)
+        self.assertTrue(any(w["type"] == "position" for w in resp.data["warnings"]))
+
+    def test_locked_member_ok_on_matching_position(self):
+        resp = self._assign(self.post_duty, self.juan)
+        self.assertEqual(resp.status_code, 201)
+        self.assertFalse(any(w["type"] == "position" for w in resp.data["warnings"]))
+
+    def test_unlocked_member_can_take_any_position(self):
+        resp = self._assign(self.pre_duty, self.maria)
+        self.assertEqual(resp.status_code, 201)
+        self.assertFalse(any(w["type"] == "position" for w in resp.data["warnings"]))
+
+    def test_random_assign_respects_position_locks(self):
+        self.client.force_authenticate(self.coord)
+        resp = self.client.post(
+            "/api/ministries/duties/random-assign/",
+            {
+                "ministry": self.worship.pk,
+                "start_date": "2026-12-01",
+                "end_date": "2026-12-31",
+            },
+            format="json",
+        )
+        self.assertEqual(resp.status_code, 200, resp.data)
+        pre_assignees = set(
+            DutyAssignment.objects.filter(duty=self.pre_duty).values_list(
+                "member_id", flat=True
+            )
+        )
+        self.assertNotIn(self.juan.pk, pre_assignees)
+
+    def test_position_crud_and_membership_locks(self):
+        self.client.force_authenticate(self.coord)
+        created = self.client.post(
+            "/api/ministries/positions/",
+            {"ministry": self.worship.pk, "name": "Door", "sort_order": 3},
+            format="json",
+        )
+        self.assertEqual(created.status_code, 201, created.data)
+        membership = MinistryMember.objects.get(ministry=self.worship, member=self.maria)
+        resp = self.client.patch(
+            f"/api/ministries/members/{membership.pk}/",
+            {"allowed_position_ids": [self.post.pk]},
+            format="json",
+        )
+        self.assertEqual(resp.status_code, 200, resp.data)
+        self.assertEqual(
+            [p["id"] for p in resp.data["allowed_positions"]], [self.post.pk]
+        )

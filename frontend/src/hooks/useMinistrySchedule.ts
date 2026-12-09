@@ -1,20 +1,27 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   dutyAssignmentsApi,
+  dutyExceptionsApi,
   dutySwapRequestsApi,
   memberBlackoutsApi,
   ministryDutiesApi,
+  ministryPositionsApi,
   myScheduleApi,
 } from "@/src/lib/api";
 import {
   DutyAssignment,
   DutyAssignmentInput,
+  DutyException,
+  DutyExceptionInput,
   DutySwapRequest,
   GenerateDutiesInput,
   MemberBlackout,
   MemberBlackoutInput,
   MinistryDuty,
   MinistryDutyInput,
+  MinistryPosition,
+  RandomAssignProposal,
+  RandomAssignResult,
 } from "@/src/types/ministry";
 
 const toIsoDate = (d: Date) => {
@@ -24,10 +31,22 @@ const toIsoDate = (d: Date) => {
   return `${y}-${m}-${day}`;
 };
 
+export const calendarMonthRange = (year: number, monthIndex: number) => {
+  const start = new Date(year, monthIndex, 1);
+  const end = new Date(year, monthIndex + 1, 0);
+  return { date_from: toIsoDate(start), date_to: toIsoDate(end) };
+};
+
 export const defaultScheduleRange = () => {
+  const now = new Date();
+  return calendarMonthRange(now.getFullYear(), now.getMonth());
+};
+
+/** From today through one calendar month ahead (generate-from-event default). */
+export const defaultGenerateDutiesRange = () => {
   const start = new Date();
   const end = new Date();
-  end.setDate(end.getDate() + 56);
+  end.setMonth(end.getMonth() + 1);
   return { date_from: toIsoDate(start), date_to: toIsoDate(end) };
 };
 
@@ -48,6 +67,7 @@ export const extractApiError = (err: unknown, fallback: string): string => {
 export const useMinistrySchedule = (ministryId: number | null | undefined) => {
   const [duties, setDuties] = useState<MinistryDuty[]>([]);
   const [swapRequests, setSwapRequests] = useState<DutySwapRequest[]>([]);
+  const [positions, setPositions] = useState<MinistryPosition[]>([]);
   const [range, setRange] = useState(defaultScheduleRange);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -83,6 +103,16 @@ export const useMinistrySchedule = (ministryId: number | null | undefined) => {
     }
   }, [ministryId]);
 
+  const fetchPositions = useCallback(async () => {
+    if (!ministryId) return;
+    try {
+      const response = await ministryPositionsApi.list({ ministry: ministryId });
+      setPositions(response.data);
+    } catch (err) {
+      console.error(err);
+    }
+  }, [ministryId]);
+
   useEffect(() => {
     fetchDuties();
   }, [fetchDuties]);
@@ -91,9 +121,13 @@ export const useMinistrySchedule = (ministryId: number | null | undefined) => {
     fetchSwapRequests();
   }, [fetchSwapRequests]);
 
+  useEffect(() => {
+    fetchPositions();
+  }, [fetchPositions]);
+
   const refresh = useCallback(async () => {
-    await Promise.all([fetchDuties(), fetchSwapRequests()]);
-  }, [fetchDuties, fetchSwapRequests]);
+    await Promise.all([fetchDuties(), fetchSwapRequests(), fetchPositions()]);
+  }, [fetchDuties, fetchSwapRequests, fetchPositions]);
 
   const createDuty = async (payload: MinistryDutyInput) => {
     const response = await ministryDutiesApi.create(payload);
@@ -119,6 +153,92 @@ export const useMinistrySchedule = (ministryId: number | null | undefined) => {
     const response = await ministryDutiesApi.generate(payload);
     await fetchDuties();
     return response.data;
+  };
+
+  const previewRandomAssign = async (): Promise<RandomAssignResult> => {
+    if (!ministryId) {
+      throw new Error("Ministry is required");
+    }
+    const response = await ministryDutiesApi.randomAssign({
+      ministry: ministryId,
+      start_date: range.date_from,
+      end_date: range.date_to,
+      preview: true,
+    });
+    return response.data;
+  };
+
+  const commitRandomAssign = async (
+    proposals: Array<Pick<RandomAssignProposal, "duty_id" | "member_id">>,
+  ): Promise<RandomAssignResult> => {
+    if (!ministryId) {
+      throw new Error("Ministry is required");
+    }
+    const response = await ministryDutiesApi.randomAssign({
+      ministry: ministryId,
+      start_date: range.date_from,
+      end_date: range.date_to,
+      proposals,
+    });
+    await fetchDuties();
+    return response.data;
+  };
+
+  const previewRandomFill = async (
+    dutyId: number,
+  ): Promise<RandomAssignResult> => {
+    const response = await ministryDutiesApi.randomFill(dutyId, {
+      preview: true,
+    });
+    return response.data;
+  };
+
+  const commitRandomFill = async (
+    dutyId: number,
+    proposals: Array<Pick<RandomAssignProposal, "duty_id" | "member_id">>,
+  ): Promise<RandomAssignResult> => {
+    const response = await ministryDutiesApi.randomFill(dutyId, { proposals });
+    await fetchDuties();
+    return response.data;
+  };
+
+  /** @deprecated Prefer preview + commit. Kept for one-shot callers. */
+  const randomAssign = async (): Promise<RandomAssignResult> => {
+    if (!ministryId) {
+      throw new Error("Ministry is required");
+    }
+    const response = await ministryDutiesApi.randomAssign({
+      ministry: ministryId,
+      start_date: range.date_from,
+      end_date: range.date_to,
+    });
+    await fetchDuties();
+    return response.data;
+  };
+
+  const randomFill = async (dutyId: number): Promise<RandomAssignResult> => {
+    const response = await ministryDutiesApi.randomFill(dutyId);
+    await fetchDuties();
+    return response.data;
+  };
+
+  const createPosition = async (payload: {
+    name: string;
+    sort_order?: number;
+    notes?: string;
+  }) => {
+    if (!ministryId) throw new Error("Ministry is required");
+    const response = await ministryPositionsApi.create({
+      ministry: ministryId,
+      ...payload,
+    });
+    await fetchPositions();
+    return response.data;
+  };
+
+  const deletePosition = async (id: number) => {
+    await ministryPositionsApi.delete(id);
+    await fetchPositions();
   };
 
   /** Saves even when conflicts exist; caller shows returned warnings. */
@@ -162,6 +282,7 @@ export const useMinistrySchedule = (ministryId: number | null | undefined) => {
   return {
     duties,
     swapRequests,
+    positions,
     range,
     setRange,
     loading,
@@ -171,6 +292,14 @@ export const useMinistrySchedule = (ministryId: number | null | undefined) => {
     updateDuty,
     deleteDuty,
     generateDuties,
+    previewRandomAssign,
+    commitRandomAssign,
+    previewRandomFill,
+    commitRandomFill,
+    randomAssign,
+    randomFill,
+    createPosition,
+    deletePosition,
     assignMember,
     updateAssignment,
     removeAssignment,
@@ -182,18 +311,21 @@ export const useMinistrySchedule = (ministryId: number | null | undefined) => {
 export const useMySchedule = () => {
   const [assignments, setAssignments] = useState<DutyAssignment[]>([]);
   const [blackouts, setBlackouts] = useState<MemberBlackout[]>([]);
+  const [exceptions, setExceptions] = useState<DutyException[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const fetchAll = useCallback(async () => {
     try {
       setLoading(true);
-      const [scheduleRes, blackoutRes] = await Promise.all([
+      const [scheduleRes, blackoutRes, exceptionRes] = await Promise.all([
         myScheduleApi.list(),
         memberBlackoutsApi.list({ upcoming: true }),
+        dutyExceptionsApi.list(),
       ]);
       setAssignments(scheduleRes.data);
       setBlackouts(blackoutRes.data);
+      setExceptions(exceptionRes.data);
       setError(null);
     } catch (err) {
       console.error(err);
@@ -209,7 +341,7 @@ export const useMySchedule = () => {
 
   const respond = async (
     id: number,
-    status: "accepted" | "declined",
+    status: "acknowledged" | "accepted" | "declined",
     note?: string,
   ) => {
     await dutyAssignmentsApi.respond(id, { status, note });
@@ -239,9 +371,20 @@ export const useMySchedule = () => {
     setBlackouts((prev) => prev.filter((b) => b.id !== id));
   };
 
+  const addException = async (payload: DutyExceptionInput) => {
+    await dutyExceptionsApi.create(payload);
+    await fetchAll();
+  };
+
+  const removeException = async (id: number) => {
+    await dutyExceptionsApi.delete(id);
+    setExceptions((prev) => prev.filter((e) => e.id !== id));
+  };
+
   return {
     assignments,
     blackouts,
+    exceptions,
     loading,
     error,
     refresh: fetchAll,
@@ -249,5 +392,7 @@ export const useMySchedule = () => {
     requestSwap,
     addBlackout,
     removeBlackout,
+    addException,
+    removeException,
   };
 };

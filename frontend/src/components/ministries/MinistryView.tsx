@@ -21,6 +21,7 @@ interface MinistryViewProps {
   onHardDelete?: () => void;
   onClose: () => void;
   onViewPerson?: (person: UserSummary) => void;
+  onRefresh?: () => void;
 }
 
 export default function MinistryView({
@@ -30,6 +31,7 @@ export default function MinistryView({
   onHardDelete,
   onClose,
   onViewPerson,
+  onRefresh,
 }: MinistryViewProps) {
   const [memberSearch, setMemberSearch] = useState("");
   const { branches } = useBranches();
@@ -641,6 +643,7 @@ export default function MinistryView({
             <MinistrySchedulePanel
               ministry={ministry}
               canManage={Boolean(ministry.viewer_can_schedule)}
+              onMinistryRefresh={onRefresh}
             />
           )}
         </div>

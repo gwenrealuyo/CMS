@@ -37,12 +37,15 @@ export default function MyDutySchedule() {
   const {
     assignments,
     blackouts,
+    exceptions,
     loading,
     error,
     respond,
     requestSwap,
     addBlackout,
     removeBlackout,
+    addException,
+    removeException,
   } = useMySchedule();
 
   const [swapTarget, setSwapTarget] = useState<DutyAssignment | null>(null);
@@ -56,6 +59,13 @@ export default function MyDutySchedule() {
   const [blackoutEnd, setBlackoutEnd] = useState(today);
   const [blackoutReason, setBlackoutReason] = useState("");
   const [savingBlackout, setSavingBlackout] = useState(false);
+  const [excWeekday, setExcWeekday] = useState("6");
+  const [excPattern, setExcPattern] = useState<"weekday" | "nth_weekday">(
+    "weekday",
+  );
+  const [excNth, setExcNth] = useState("1");
+  const [excReason, setExcReason] = useState("");
+  const [savingException, setSavingException] = useState(false);
 
   useEffect(() => {
     if (!swapTarget) return;
@@ -69,12 +79,18 @@ export default function MyDutySchedule() {
 
   const handleRespond = async (
     a: DutyAssignment,
-    status: "accepted" | "declined",
+    status: "acknowledged" | "accepted" | "declined",
   ) => {
     setBusyId(a.id);
     try {
       await respond(a.id, status);
-      toast.success(status === "accepted" ? "Duty accepted." : "Duty declined.");
+      toast.success(
+        status === "acknowledged"
+          ? "Duty acknowledged."
+          : status === "accepted"
+            ? "You're back on this duty."
+            : "Duty declined.",
+      );
     } catch (err) {
       toast.error(extractApiError(err, "Failed to update duty"));
     } finally {
@@ -153,10 +169,13 @@ export default function MyDutySchedule() {
           {assignments.map((a) => {
             const d = a.duty_detail;
             const hasWarnings = a.warnings.length > 0;
-            const canRespond = a.status === "pending" || a.status === "declined";
-            const canSwap =
-              (a.status === "pending" || a.status === "accepted") &&
-              !a.has_open_swap_request;
+            const isActive =
+              a.status === "pending" || a.status === "accepted";
+            const canAcknowledge = isActive && !a.responded_at;
+            const canRejoin = a.status === "declined";
+            const canDecline = isActive;
+            const canSwap = isActive && !a.has_open_swap_request;
+            const isAcknowledged = isActive && Boolean(a.responded_at);
             return (
               <li
                 key={a.id}
@@ -177,6 +196,16 @@ export default function MyDutySchedule() {
                       >
                         {ASSIGNMENT_STATUS_LABEL[a.status]}
                       </span>
+                      {isAcknowledged && (
+                        <span className="px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-sky-100 text-sky-800">
+                          Acknowledged
+                        </span>
+                      )}
+                      {canAcknowledge && (
+                        <span className="px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-amber-100 text-amber-800">
+                          Needs ack
+                        </span>
+                      )}
                       {a.has_open_swap_request && (
                         <span className="px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-blue-100 text-blue-800">
                           Swap requested
@@ -198,16 +227,25 @@ export default function MyDutySchedule() {
                     )}
                   </div>
                   <div className="flex gap-1.5 shrink-0 flex-wrap">
-                    {canRespond && (
+                    {canAcknowledge && (
+                      <Button
+                        className="!px-3 !py-1 text-xs"
+                        disabled={busyId === a.id}
+                        onClick={() => handleRespond(a, "acknowledged")}
+                      >
+                        Acknowledge
+                      </Button>
+                    )}
+                    {canRejoin && (
                       <Button
                         className="!px-3 !py-1 text-xs"
                         disabled={busyId === a.id}
                         onClick={() => handleRespond(a, "accepted")}
                       >
-                        Accept
+                        Rejoin
                       </Button>
                     )}
-                    {a.status === "pending" && (
+                    {canDecline && (
                       <Button
                         variant="tertiary"
                         className="!px-3 !py-1 text-xs"
@@ -299,6 +337,9 @@ export default function MyDutySchedule() {
               >
                 <span className="text-sm text-gray-800">
                   {formatBlackoutRange(b.start_date, b.end_date)}
+                  {b.ministry_name && (
+                    <span className="text-gray-500"> · {b.ministry_name}</span>
+                  )}
                   {b.reason && (
                     <span className="text-gray-500"> · {b.reason}</span>
                   )}
@@ -318,6 +359,160 @@ export default function MyDutySchedule() {
                 </button>
               </li>
             ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="border-t border-gray-200 pt-4">
+        <h3 className="text-sm font-semibold text-gray-900 mb-1">
+          Recurring exceptions
+        </h3>
+        <p className="text-xs text-gray-600 mb-2">
+          Skip the same weekday every week, or a specific week of the month
+          (e.g. first Sunday).
+        </p>
+        <form
+          className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_1fr_2fr_auto] sm:items-end"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setSavingException(true);
+            try {
+              await addException({
+                pattern: excPattern,
+                weekday: Number(excWeekday),
+                week_of_month:
+                  excPattern === "nth_weekday" ? Number(excNth) : null,
+                reason: excReason.trim(),
+              });
+              setExcReason("");
+              toast.success("Exception saved.");
+            } catch (err) {
+              toast.error(extractApiError(err, "Failed to save exception"));
+            } finally {
+              setSavingException(false);
+            }
+          }}
+        >
+          <div>
+            <label className="block text-xs font-medium text-gray-700 mb-1">
+              Pattern
+            </label>
+            <select
+              className={inputClass}
+              value={excPattern}
+              onChange={(e) =>
+                setExcPattern(e.target.value as "weekday" | "nth_weekday")
+              }
+            >
+              <option value="weekday">Every weekday</option>
+              <option value="nth_weekday">Nth weekday of month</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-gray-700 mb-1">
+              Day
+            </label>
+            <select
+              className={inputClass}
+              value={excWeekday}
+              onChange={(e) => setExcWeekday(e.target.value)}
+            >
+              {[
+                "Monday",
+                "Tuesday",
+                "Wednesday",
+                "Thursday",
+                "Friday",
+                "Saturday",
+                "Sunday",
+              ].map((label, i) => (
+                <option key={label} value={i}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
+          {excPattern === "nth_weekday" ? (
+            <div>
+              <label className="block text-xs font-medium text-gray-700 mb-1">
+                Which
+              </label>
+              <select
+                className={inputClass}
+                value={excNth}
+                onChange={(e) => setExcNth(e.target.value)}
+              >
+                <option value="1">1st</option>
+                <option value="2">2nd</option>
+                <option value="3">3rd</option>
+                <option value="4">4th</option>
+                <option value="-1">Last</option>
+              </select>
+            </div>
+          ) : (
+            <div />
+          )}
+          <div>
+            <label className="block text-xs font-medium text-gray-700 mb-1">
+              Reason (optional)
+            </label>
+            <input
+              className={inputClass}
+              value={excReason}
+              onChange={(e) => setExcReason(e.target.value)}
+            />
+          </div>
+          <Button type="submit" disabled={savingException} className="text-sm">
+            {savingException ? "Saving…" : "Add"}
+          </Button>
+        </form>
+        {exceptions.length > 0 && (
+          <ul className="mt-3 space-y-1.5">
+            {exceptions.map((exc) => {
+              const days = [
+                "Monday",
+                "Tuesday",
+                "Wednesday",
+                "Thursday",
+                "Friday",
+                "Saturday",
+                "Sunday",
+              ];
+              const nthLabel =
+                { 1: "1st", 2: "2nd", 3: "3rd", 4: "4th", [-1]: "Last" }[
+                  exc.week_of_month ?? 0
+                ] ?? "";
+              const label =
+                exc.pattern === "nth_weekday"
+                  ? `${nthLabel} ${days[exc.weekday]} of the month`
+                  : `Every ${days[exc.weekday]}`;
+              return (
+                <li
+                  key={exc.id}
+                  className="flex items-center justify-between rounded-md border border-gray-200 px-3 py-1.5"
+                >
+                  <span className="text-sm text-gray-800">
+                    {label}
+                    {exc.reason && (
+                      <span className="text-gray-500"> · {exc.reason}</span>
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    className="text-xs text-red-600 hover:underline"
+                    onClick={async () => {
+                      try {
+                        await removeException(exc.id);
+                      } catch (err) {
+                        toast.error(extractApiError(err, "Failed to remove"));
+                      }
+                    }}
+                  >
+                    Remove
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>

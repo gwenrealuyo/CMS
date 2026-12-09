@@ -18,7 +18,13 @@ export default function ScheduleWarningList({
           key={`${w.type}-${idx}`}
           className={`flex items-start gap-1.5 ${
             compact ? "text-[11px]" : "text-sm"
-          } ${w.type === "blackout" ? "text-red-700" : "text-amber-800"}`}
+          } ${
+            w.type === "blackout" || w.type === "exception"
+              ? "text-red-700"
+              : w.type === "position"
+                ? "text-purple-800"
+                : "text-amber-800"
+          }`}
         >
           <svg
             aria-hidden

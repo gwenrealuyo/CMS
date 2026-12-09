@@ -5,13 +5,22 @@ import ConfirmationModal from "@/src/components/ui/ConfirmationModal";
 import LoadingSpinner from "@/src/components/ui/LoadingSpinner";
 import { formatPersonName } from "@/src/lib/name";
 import {
+  calendarMonthRange,
   extractApiError,
   useMinistrySchedule,
 } from "@/src/hooks/useMinistrySchedule";
-import { DutyAssignment, Ministry, MinistryDuty } from "@/src/types/ministry";
+import {
+  DutyAssignment,
+  Ministry,
+  MinistryDuty,
+  RandomAssignProposal,
+} from "@/src/types/ministry";
 import AssignMemberModal from "./AssignMemberModal";
 import DutyFormModal from "./DutyFormModal";
 import GenerateDutiesModal from "./GenerateDutiesModal";
+import PositionLocksPanel from "./PositionLocksPanel";
+import RandomAssignPreviewModal from "./RandomAssignPreviewModal";
+import RosterExceptionsPanel from "./RosterExceptionsPanel";
 import ScheduleWarningList from "./ScheduleWarningList";
 import {
   ASSIGNMENT_STATUS_CLASS,
@@ -24,14 +33,13 @@ import {
 interface MinistrySchedulePanelProps {
   ministry: Ministry;
   canManage: boolean;
+  onMinistryRefresh?: () => void;
 }
-
-const dateInputClass =
-  "rounded-md border border-gray-300 px-2 py-1.5 text-xs focus:border-primary focus:outline-none";
 
 export default function MinistrySchedulePanel({
   ministry,
   canManage,
+  onMinistryRefresh,
 }: MinistrySchedulePanelProps) {
   const schedule = useMinistrySchedule(ministry.id);
   const {
@@ -46,11 +54,124 @@ export default function MinistrySchedulePanel({
   const [dutyFormOpen, setDutyFormOpen] = useState(false);
   const [editingDuty, setEditingDuty] = useState<MinistryDuty | null>(null);
   const [generateOpen, setGenerateOpen] = useState(false);
+  const [randomPreviewOpen, setRandomPreviewOpen] = useState(false);
+  const [randomProposals, setRandomProposals] = useState<
+    RandomAssignProposal[]
+  >([]);
+  const [randomUnfilled, setRandomUnfilled] = useState(0);
+  const [randomPreviewLoading, setRandomPreviewLoading] = useState(false);
+  const [randomPreviewError, setRandomPreviewError] = useState<string | null>(
+    null,
+  );
+  const [fillPreviewDutyId, setFillPreviewDutyId] = useState<number | null>(
+    null,
+  );
   const [assignDutyId, setAssignDutyId] = useState<number | null>(null);
   const [deleteDuty, setDeleteDuty] = useState<MinistryDuty | null>(null);
   const [removeAssignment, setRemoveAssignment] =
     useState<DutyAssignment | null>(null);
   const [busy, setBusy] = useState(false);
+  const [newPositionName, setNewPositionName] = useState("");
+
+  const loadRandomPreview = async () => {
+    setRandomPreviewLoading(true);
+    setRandomPreviewError(null);
+    try {
+      const res = await schedule.previewRandomAssign();
+      setRandomProposals(res.proposals || []);
+      setRandomUnfilled(res.unfilled_slots || 0);
+    } catch (err) {
+      setRandomProposals([]);
+      setRandomPreviewError(extractApiError(err, "Failed to preview"));
+    } finally {
+      setRandomPreviewLoading(false);
+    }
+  };
+
+  const openRandomPreview = async () => {
+    setFillPreviewDutyId(null);
+    setRandomPreviewOpen(true);
+    await loadRandomPreview();
+  };
+
+  const loadFillPreview = async (dutyId: number) => {
+    setRandomPreviewLoading(true);
+    setRandomPreviewError(null);
+    try {
+      const res = await schedule.previewRandomFill(dutyId);
+      setRandomProposals(res.proposals || []);
+      setRandomUnfilled(res.unfilled_slots || 0);
+    } catch (err) {
+      setRandomProposals([]);
+      setRandomPreviewError(extractApiError(err, "Failed to preview"));
+    } finally {
+      setRandomPreviewLoading(false);
+    }
+  };
+
+  const monthLabel = useMemo(() => {
+    const [y, m] = range.date_from.split("-").map(Number);
+    if (!y || !m) return "";
+    return new Date(y, m - 1, 1).toLocaleDateString(undefined, {
+      month: "long",
+      year: "numeric",
+    });
+  }, [range.date_from]);
+
+  const shiftMonth = (delta: number) => {
+    const [y, m] = range.date_from.split("-").map(Number);
+    const d = new Date(y, m - 1 + delta, 1);
+    setRange(calendarMonthRange(d.getFullYear(), d.getMonth()));
+  };
+
+  const goThisMonth = () => {
+    const now = new Date();
+    setRange(calendarMonthRange(now.getFullYear(), now.getMonth()));
+  };
+
+  const distribution = useMemo(() => {
+    const byMember = new Map<
+      number,
+      {
+        id: number;
+        name: string;
+        count: number;
+        needsAck: number;
+        acknowledged: number;
+      }
+    >();
+    for (const duty of duties) {
+      for (const a of duty.assignments) {
+        if (a.status !== "pending" && a.status !== "accepted") continue;
+        const existing = byMember.get(a.member.id) ?? {
+          id: a.member.id,
+          name: formatPersonName(a.member),
+          count: 0,
+          needsAck: 0,
+          acknowledged: 0,
+        };
+        existing.count += 1;
+        if (a.responded_at) existing.acknowledged += 1;
+        else existing.needsAck += 1;
+        byMember.set(a.member.id, existing);
+      }
+    }
+    for (const membership of ministry.memberships || []) {
+      if (!membership.is_active) continue;
+      if (byMember.has(membership.member.id)) continue;
+      byMember.set(membership.member.id, {
+        id: membership.member.id,
+        name: formatPersonName(membership.member),
+        count: 0,
+        needsAck: 0,
+        acknowledged: 0,
+      });
+    }
+    return Array.from(byMember.values()).sort((a, b) => {
+      if (b.count !== a.count) return b.count - a.count;
+      return a.name.localeCompare(b.name);
+    });
+  }, [duties, ministry.memberships]);
 
   const assignDuty = useMemo(
     () => duties.find((d) => d.id === assignDutyId) ?? null,
@@ -101,6 +222,13 @@ export default function MinistrySchedulePanel({
             <Button
               variant="tertiary"
               className="!px-3 !py-1.5 text-xs"
+              onClick={openRandomPreview}
+            >
+              Random assign
+            </Button>
+            <Button
+              variant="tertiary"
+              className="!px-3 !py-1.5 text-xs"
               onClick={() => setGenerateOpen(true)}
             >
               Generate from event
@@ -119,24 +247,30 @@ export default function MinistrySchedulePanel({
       </div>
 
       <div className="flex items-center gap-2 flex-wrap mb-3 text-xs text-gray-600">
-        <span>From</span>
-        <input
-          type="date"
-          className={dateInputClass}
-          value={range.date_from}
-          onChange={(e) =>
-            setRange((prev) => ({ ...prev, date_from: e.target.value }))
-          }
-        />
-        <span>to</span>
-        <input
-          type="date"
-          className={dateInputClass}
-          value={range.date_to}
-          onChange={(e) =>
-            setRange((prev) => ({ ...prev, date_to: e.target.value }))
-          }
-        />
+        <Button
+          variant="tertiary"
+          className="!px-2 !py-1 text-xs"
+          onClick={() => shiftMonth(-1)}
+        >
+          Prev
+        </Button>
+        <span className="min-w-[8.5rem] text-center text-sm font-medium text-gray-900">
+          {monthLabel}
+        </span>
+        <Button
+          variant="tertiary"
+          className="!px-2 !py-1 text-xs"
+          onClick={() => shiftMonth(1)}
+        >
+          Next
+        </Button>
+        <Button
+          variant="tertiary"
+          className="!px-2 !py-1 text-xs"
+          onClick={goThisMonth}
+        >
+          This month
+        </Button>
       </div>
 
       {canManage && swapRequests.length > 0 && (
@@ -193,7 +327,119 @@ export default function MinistrySchedulePanel({
         </div>
       )}
 
+      {canManage && (
+        <div className="mb-3 rounded-md border border-gray-200 bg-gray-50 p-3">
+          <p className="text-xs font-semibold text-gray-800 mb-1">Positions</p>
+          <p className="text-[11px] text-gray-500 mb-2">
+            Lock roster members to positions like Pre-service or Post-service.
+            Empty allow-list means any position.
+          </p>
+          {schedule.positions.length > 0 && (
+            <ul className="flex flex-wrap gap-1.5 mb-2">
+              {schedule.positions.map((p) => (
+                <li
+                  key={p.id}
+                  className="inline-flex items-center gap-1 rounded-full bg-white border border-gray-200 px-2 py-0.5 text-[11px]"
+                >
+                  {p.name}
+                  <button
+                    type="button"
+                    className="text-red-500 hover:underline"
+                    onClick={async () => {
+                      try {
+                        await schedule.deletePosition(p.id);
+                      } catch (err) {
+                        toast.error(extractApiError(err, "Failed to delete position"));
+                      }
+                    }}
+                  >
+                    ×
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <form
+            className="flex gap-2"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!newPositionName.trim()) return;
+              try {
+                await schedule.createPosition({ name: newPositionName.trim() });
+                setNewPositionName("");
+                toast.success("Position added.");
+              } catch (err) {
+                toast.error(extractApiError(err, "Failed to add position"));
+              }
+            }}
+          >
+            <input
+              className="flex-1 rounded-md border border-gray-300 px-2 py-1 text-xs"
+              placeholder="New position name"
+              value={newPositionName}
+              onChange={(e) => setNewPositionName(e.target.value)}
+            />
+            <Button type="submit" className="!px-2.5 !py-1 text-xs">
+              Add
+            </Button>
+          </form>
+        </div>
+      )}
+
+      {canManage && (
+        <>
+          <PositionLocksPanel
+            ministry={ministry}
+            positions={schedule.positions}
+            onUpdated={onMinistryRefresh}
+          />
+          <RosterExceptionsPanel ministry={ministry} />
+        </>
+      )}
+
       {error && <p className="text-sm text-red-600 mb-2">{error}</p>}
+
+      {distribution.length > 0 && (
+        <div className="mb-3 rounded-md border border-gray-200 overflow-hidden">
+          <p className="text-xs font-semibold text-gray-800 px-3 py-2 bg-gray-50 border-b border-gray-200">
+            {monthLabel} distribution
+          </p>
+          <div className="max-h-48 overflow-y-auto">
+            <table className="w-full text-xs">
+              <thead className="sticky top-0 bg-white">
+                <tr className="text-left text-[11px] text-gray-500">
+                  <th className="px-3 py-1.5 font-medium">Member</th>
+                  <th className="px-3 py-1.5 font-medium text-right">Duties</th>
+                  <th className="px-3 py-1.5 font-medium text-right">Ack</th>
+                </tr>
+              </thead>
+              <tbody>
+                {distribution.map((row) => (
+                  <tr key={row.id} className="border-t border-gray-100">
+                    <td className="px-3 py-1.5 text-gray-900">{row.name}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums text-gray-800">
+                      {row.count}
+                    </td>
+                    <td className="px-3 py-1.5 text-right">
+                      {row.count === 0 ? (
+                        <span className="text-gray-400">—</span>
+                      ) : row.needsAck > 0 ? (
+                        <span className="text-amber-700">
+                          {row.acknowledged}/{row.count}
+                        </span>
+                      ) : (
+                        <span className="text-sky-800">
+                          {row.acknowledged}/{row.count}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {loading && duties.length === 0 ? (
         <div className="py-6 flex justify-center">
@@ -222,6 +468,11 @@ export default function MinistrySchedulePanel({
                         <div className="min-w-0">
                           <p className="text-sm font-medium text-gray-900 truncate">
                             {duty.title || duty.event_title || "Duty"}
+                            {duty.position_name ? (
+                              <span className="ml-1.5 text-[10px] font-medium text-primary bg-primary/10 px-1.5 py-0.5 rounded">
+                                {duty.position_name}
+                              </span>
+                            ) : null}
                           </p>
                           <p className="text-xs text-gray-600">
                             Call {formatDutyWindow(duty.call_time, duty.release_time)}
@@ -285,6 +536,17 @@ export default function MinistrySchedulePanel({
                                   >
                                     {ASSIGNMENT_STATUS_LABEL[a.status]}
                                   </span>
+                                  {(a.status === "pending" ||
+                                    a.status === "accepted") &&
+                                    (a.responded_at ? (
+                                      <span className="px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-sky-100 text-sky-800">
+                                        Acknowledged
+                                      </span>
+                                    ) : (
+                                      <span className="px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-amber-100 text-amber-800">
+                                        Needs ack
+                                      </span>
+                                    ))}
                                 </div>
                                 {canManage && (
                                   <button
@@ -320,6 +582,7 @@ export default function MinistrySchedulePanel({
             isOpen={dutyFormOpen}
             ministryId={ministry.id}
             duty={editingDuty}
+            positions={schedule.positions}
             onClose={() => {
               setDutyFormOpen(false);
               setEditingDuty(null);
@@ -337,6 +600,7 @@ export default function MinistrySchedulePanel({
           <GenerateDutiesModal
             isOpen={generateOpen}
             ministry={ministry}
+            positions={schedule.positions}
             onClose={() => setGenerateOpen(false)}
             onGenerate={async (payload) => {
               const res = await schedule.generateDuties({
@@ -354,8 +618,67 @@ export default function MinistrySchedulePanel({
           <AssignMemberModal
             isOpen={assignDutyId != null}
             duty={assignDuty}
+            positions={schedule.positions}
             onClose={() => setAssignDutyId(null)}
             onAssign={schedule.assignMember}
+            onRandomFill={async (dutyId) => {
+              setAssignDutyId(null);
+              setFillPreviewDutyId(dutyId);
+              setRandomPreviewOpen(true);
+              await loadFillPreview(dutyId);
+            }}
+          />
+          <RandomAssignPreviewModal
+            isOpen={randomPreviewOpen}
+            title={
+              fillPreviewDutyId != null
+                ? "Fill randomly — preview"
+                : "Random assign — preview"
+            }
+            loading={randomPreviewLoading}
+            confirming={busy}
+            proposals={randomProposals}
+            unfilledSlots={randomUnfilled}
+            error={randomPreviewError}
+            onClose={() => {
+              setRandomPreviewOpen(false);
+              setFillPreviewDutyId(null);
+              setRandomProposals([]);
+              setRandomPreviewError(null);
+            }}
+            onReshuffle={() =>
+              fillPreviewDutyId != null
+                ? loadFillPreview(fillPreviewDutyId)
+                : loadRandomPreview()
+            }
+            onConfirm={async (selected) => {
+              setBusy(true);
+              try {
+                const res =
+                  fillPreviewDutyId != null
+                    ? await schedule.commitRandomFill(
+                        fillPreviewDutyId,
+                        selected,
+                      )
+                    : await schedule.commitRandomAssign(selected);
+                toast.success(
+                  res.assigned
+                    ? `Assigned ${res.assigned}.${
+                        res.skipped_proposals
+                          ? ` ${res.skipped_proposals} skipped.`
+                          : ""
+                      }`
+                    : "No assignments were created.",
+                );
+                setRandomPreviewOpen(false);
+                setFillPreviewDutyId(null);
+                setRandomProposals([]);
+              } catch (err) {
+                toast.error(extractApiError(err, "Random assign failed"));
+              } finally {
+                setBusy(false);
+              }
+            }}
           />
           <ConfirmationModal
             isOpen={deleteDuty != null}

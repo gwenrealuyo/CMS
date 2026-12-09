@@ -70,6 +70,8 @@ import {
   DutyAssignment,
   DutyAssignmentInput,
   DutyAvailabilityRow,
+  DutyException,
+  DutyExceptionInput,
   DutySwapApproveResponse,
   DutySwapRequest,
   GenerateDutiesInput,
@@ -77,6 +79,8 @@ import {
   MemberBlackoutInput,
   MinistryDuty,
   MinistryDutyInput,
+  MinistryPosition,
+  RandomAssignResult,
 } from "@/src/types/ministry";
 import {
   SundaySchoolCategory,
@@ -1882,8 +1886,10 @@ export const ministryMembersApi = {
   }) => api.get<MinistryMember[]>("/ministries/members/", { params }),
   create: (data: Partial<MinistryMember>) =>
     api.post<MinistryMember>("/ministries/members/", data),
-  update: (id: number | string, data: Partial<MinistryMember>) =>
-    api.put<MinistryMember>(`/ministries/members/${id}/`, data),
+  update: (
+    id: number | string,
+    data: Partial<MinistryMember> & { allowed_position_ids?: number[] },
+  ) => api.patch<MinistryMember>(`/ministries/members/${id}/`, data),
   delete: (id: number | string) => api.delete(`/ministries/members/${id}/`),
 };
 
@@ -1906,6 +1912,25 @@ export const ministryDutiesApi = {
       "/ministries/duties/generate/",
       data,
     ),
+  randomAssign: (data: {
+    ministry: number;
+    start_date: string;
+    end_date: string;
+    preview?: boolean;
+    proposals?: Array<{ duty_id: number; member_id: number }>;
+  }) =>
+    api.post<RandomAssignResult>("/ministries/duties/random-assign/", data),
+  randomFill: (
+    id: number | string,
+    data?: {
+      preview?: boolean;
+      proposals?: Array<{ duty_id: number; member_id: number }>;
+    },
+  ) =>
+    api.post<RandomAssignResult>(
+      `/ministries/duties/${id}/random-fill/`,
+      data || {},
+    ),
   availability: (id: number | string) =>
     api.get<DutyAvailabilityRow[]>(`/ministries/duties/${id}/availability/`),
 };
@@ -1921,7 +1946,10 @@ export const dutyAssignmentsApi = {
     api.delete(`/ministries/duty-assignments/${id}/`),
   respond: (
     id: number | string,
-    data: { status: "accepted" | "declined"; note?: string },
+    data: {
+      status: "acknowledged" | "accepted" | "declined";
+      note?: string;
+    },
   ) =>
     api.post<DutyAssignment>(
       `/ministries/duty-assignments/${id}/respond/`,
@@ -1940,7 +1968,12 @@ export const myScheduleApi = {
 };
 
 export const memberBlackoutsApi = {
-  list: (params?: { member?: number | string; upcoming?: boolean }) =>
+  list: (params?: {
+    member?: number | string;
+    ministry?: number | string;
+    upcoming?: boolean;
+    scope?: "managed";
+  }) =>
     api.get<MemberBlackout[]>("/ministries/blackouts/", {
       params: {
         ...params,
@@ -1950,6 +1983,33 @@ export const memberBlackoutsApi = {
   create: (data: MemberBlackoutInput) =>
     api.post<MemberBlackout>("/ministries/blackouts/", data),
   delete: (id: number | string) => api.delete(`/ministries/blackouts/${id}/`),
+};
+
+export const dutyExceptionsApi = {
+  list: (params?: {
+    member?: number | string;
+    ministry?: number | string;
+    scope?: "managed";
+  }) => api.get<DutyException[]>("/ministries/exceptions/", { params }),
+  create: (data: DutyExceptionInput) =>
+    api.post<DutyException>("/ministries/exceptions/", data),
+  delete: (id: number | string) => api.delete(`/ministries/exceptions/${id}/`),
+};
+
+export const ministryPositionsApi = {
+  list: (params?: { ministry?: number | string }) =>
+    api.get<MinistryPosition[]>("/ministries/positions/", { params }),
+  create: (data: {
+    ministry: number;
+    name: string;
+    sort_order?: number;
+    notes?: string;
+  }) => api.post<MinistryPosition>("/ministries/positions/", data),
+  patch: (
+    id: number | string,
+    data: Partial<{ name: string; sort_order: number; notes: string }>,
+  ) => api.patch<MinistryPosition>(`/ministries/positions/${id}/`, data),
+  delete: (id: number | string) => api.delete(`/ministries/positions/${id}/`),
 };
 
 export const dutySwapRequestsApi = {

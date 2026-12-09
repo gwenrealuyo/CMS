@@ -46,8 +46,8 @@ export const combineLocalDateTime = (date: string, time: string) =>
   new Date(`${date}T${time}`).toISOString();
 
 export const ASSIGNMENT_STATUS_LABEL: Record<DutyAssignmentStatus, string> = {
-  pending: "Pending",
-  accepted: "Accepted",
+  pending: "Assigned",
+  accepted: "Assigned",
   declined: "Declined",
   swapped: "Swapped",
   cancelled: "Cancelled",
@@ -65,10 +65,12 @@ export const AVAILABILITY_LABEL: Record<DutyAvailabilityState, string> = {
   free: "Free",
   conflict: "Conflict",
   blackout: "Unavailable",
+  position: "Wrong position",
 };
 
 export const AVAILABILITY_CLASS: Record<DutyAvailabilityState, string> = {
   free: "bg-green-100 text-green-800",
   conflict: "bg-amber-100 text-amber-800",
   blackout: "bg-red-100 text-red-700",
+  position: "bg-purple-100 text-purple-800",
 };

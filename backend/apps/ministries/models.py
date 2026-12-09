@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django.db import models
 from django.conf import settings
 from django.db.models import Q
@@ -96,7 +98,7 @@ class Ministry(models.Model):
     meeting_location = models.CharField(max_length=255, blank=True)
     meeting_schedule = models.JSONField(blank=True, null=True)
     default_call_offset_minutes = models.PositiveIntegerField(
-        default=0,
+        default=60,
         help_text="Minutes before the service start that members are called.",
     )
     default_release_offset_minutes = models.PositiveIntegerField(
@@ -201,8 +203,41 @@ class MinistryMember(models.Model):
         unique_together = ("ministry", "member")
         ordering = ("ministry", "member")
 
+    allowed_positions = models.ManyToManyField(
+        "MinistryPosition",
+        blank=True,
+        related_name="locked_memberships",
+        help_text="Empty = any position. Non-empty = hard lock to these positions.",
+    )
+
     def __str__(self) -> str:
         return f"{self.member} – {self.ministry}"
+
+
+class MinistryPosition(models.Model):
+    """Named slot kind within a ministry (e.g. Pre-service, Post-service)."""
+
+    ministry = models.ForeignKey(
+        Ministry,
+        on_delete=models.CASCADE,
+        related_name="positions",
+    )
+    name = models.CharField(max_length=100)
+    sort_order = models.PositiveIntegerField(default=0)
+    notes = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("sort_order", "name")
+        constraints = [
+            models.UniqueConstraint(
+                fields=["ministry", "name"],
+                name="ministry_position_ministry_name_uniq",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.ministry} – {self.name}"
 
 
 class MinistryDuty(models.Model):
@@ -221,6 +256,13 @@ class MinistryDuty(models.Model):
         related_name="ministry_duties",
     )
     occurrence_date = models.DateField(null=True, blank=True)
+    position = models.ForeignKey(
+        "MinistryPosition",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="duties",
+    )
     title = models.CharField(max_length=200, blank=True)
     call_time = models.DateTimeField()
     release_time = models.DateTimeField()
@@ -245,9 +287,22 @@ class MinistryDuty(models.Model):
                 name="ministry_duty_release_after_call",
             ),
             models.UniqueConstraint(
+                fields=["ministry", "event", "occurrence_date", "position"],
+                condition=Q(
+                    event__isnull=False,
+                    occurrence_date__isnull=False,
+                    position__isnull=False,
+                ),
+                name="ministry_duty_event_occurrence_position_uniq",
+            ),
+            models.UniqueConstraint(
                 fields=["ministry", "event", "occurrence_date"],
-                condition=Q(event__isnull=False, occurrence_date__isnull=False),
-                name="ministry_duty_event_occurrence_uniq",
+                condition=Q(
+                    event__isnull=False,
+                    occurrence_date__isnull=False,
+                    position__isnull=True,
+                ),
+                name="ministry_duty_event_occurrence_nopos_uniq",
             ),
         ]
 
@@ -291,7 +346,7 @@ class DutyAssignment(models.Model):
     status = models.CharField(
         max_length=20,
         choices=DutyAssignmentStatus.choices,
-        default=DutyAssignmentStatus.PENDING,
+        default=DutyAssignmentStatus.ACCEPTED,
         db_index=True,
     )
     # Denormalized from the duty so cross-ministry overlap queries stay cheap.
@@ -336,9 +391,24 @@ class MemberBlackout(models.Model):
         on_delete=models.CASCADE,
         related_name="duty_blackouts",
     )
+    ministry = models.ForeignKey(
+        Ministry,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="member_blackouts",
+        help_text="Null = all ministries; set = this ministry only.",
+    )
     start_date = models.DateField()
     end_date = models.DateField()
     reason = models.CharField(max_length=255, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="duty_blackouts_created",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -352,6 +422,89 @@ class MemberBlackout(models.Model):
 
     def __str__(self) -> str:
         return f"{self.member} unavailable {self.start_date}–{self.end_date}"
+
+
+class DutyExceptionPattern(models.TextChoices):
+    WEEKDAY = "weekday", "Weekday"
+    NTH_WEEKDAY = "nth_weekday", "Nth weekday of month"
+
+
+class DutyException(models.Model):
+    """Recurring hard block: e.g. no first Sunday, or no Mondays."""
+
+    member = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="duty_exceptions",
+    )
+    ministry = models.ForeignKey(
+        Ministry,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="duty_exceptions",
+        help_text="Null = all ministries; set = this ministry only.",
+    )
+    pattern = models.CharField(
+        max_length=20,
+        choices=DutyExceptionPattern.choices,
+        default=DutyExceptionPattern.WEEKDAY,
+    )
+    weekday = models.PositiveSmallIntegerField(
+        help_text="0=Monday … 6=Sunday (Python weekday).",
+    )
+    week_of_month = models.SmallIntegerField(
+        null=True,
+        blank=True,
+        help_text="1–4 or -1 (last). Required for nth_weekday.",
+    )
+    reason = models.CharField(max_length=255, blank=True)
+    active_from = models.DateField(null=True, blank=True)
+    active_until = models.DateField(null=True, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="duty_exceptions_created",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("weekday", "week_of_month", "id")
+        constraints = [
+            models.CheckConstraint(
+                check=Q(weekday__gte=0, weekday__lte=6),
+                name="duty_exception_weekday_range",
+            ),
+            models.CheckConstraint(
+                check=(
+                    Q(pattern="weekday")
+                    | Q(
+                        pattern="nth_weekday",
+                        week_of_month__in=[1, 2, 3, 4, -1],
+                    )
+                ),
+                name="duty_exception_pattern_week_of_month",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"Exception for {self.member} ({self.pattern})"
+
+    def matches_date(self, day) -> bool:
+        if self.active_from and day < self.active_from:
+            return False
+        if self.active_until and day > self.active_until:
+            return False
+        if day.weekday() != self.weekday:
+            return False
+        if self.pattern == DutyExceptionPattern.WEEKDAY:
+            return True
+        # nth weekday of month
+        if self.week_of_month == -1:
+            return (day + timedelta(days=7)).month != day.month
+        return ((day.day - 1) // 7) + 1 == self.week_of_month
 
 
 class SwapRequestStatus(models.TextChoices):

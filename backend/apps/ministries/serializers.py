@@ -24,6 +24,7 @@ from .models import (
     CLUSTER_COMMITTEE_MINISTRY_CODE,
     Ministry,
     MinistryMember,
+    MinistryPosition,
     MinistryRole,
     MinistryScope,
 )
@@ -87,6 +88,14 @@ class MinistryMemberSerializer(serializers.ModelSerializer):
     )
     has_evangelism_bible_sharer_access = serializers.SerializerMethodField()
     evangelism_group_names = serializers.SerializerMethodField()
+    allowed_position_ids = serializers.PrimaryKeyRelatedField(
+        source="allowed_positions",
+        queryset=MinistryPosition.objects.all(),
+        many=True,
+        required=False,
+        write_only=True,
+    )
+    allowed_positions = serializers.SerializerMethodField()
 
     class Meta:
         model = MinistryMember
@@ -101,6 +110,8 @@ class MinistryMemberSerializer(serializers.ModelSerializer):
             "availability",
             "skills",
             "notes",
+            "allowed_position_ids",
+            "allowed_positions",
             "grant_lessons_teacher_access",
             "has_lessons_teacher_access",
             "grant_evangelism_bible_sharer_access",
@@ -130,6 +141,13 @@ class MinistryMemberSerializer(serializers.ModelSerializer):
         if groups is None:
             groups = obj.member.evangelism_groups.all()
         return sorted(group.name for group in groups)
+
+    def get_allowed_positions(self, obj: MinistryMember) -> list[dict]:
+        positions = obj.allowed_positions.all()
+        return [
+            {"id": p.pk, "name": p.name, "sort_order": p.sort_order}
+            for p in positions
+        ]
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
@@ -162,6 +180,20 @@ class MinistryMemberSerializer(serializers.ModelSerializer):
                         )
                     }
                 )
+        if "allowed_positions" in attrs and ministry is not None:
+            bad = [
+                p.pk
+                for p in attrs["allowed_positions"]
+                if p.ministry_id != ministry.pk
+            ]
+            if bad:
+                raise serializers.ValidationError(
+                    {
+                        "allowed_position_ids": (
+                            "Positions must belong to this ministry."
+                        )
+                    }
+                )
         return attrs
 
     @transaction.atomic
@@ -170,9 +202,12 @@ class MinistryMemberSerializer(serializers.ModelSerializer):
         grant_bible_sharer_flag = validated_data.pop(
             "grant_evangelism_bible_sharer_access", True
         )
+        allowed_positions = validated_data.pop("allowed_positions", None)
         if "join_date" not in validated_data:
             validated_data["join_date"] = church_today()
         membership = super().create(validated_data)
+        if allowed_positions is not None:
+            membership.allowed_positions.set(allowed_positions)
         if is_ncc_ministry(membership.ministry):
             sync_ncc_member_access(
                 membership,
@@ -197,8 +232,11 @@ class MinistryMemberSerializer(serializers.ModelSerializer):
         grant_bible_sharer_flag = validated_data.pop(
             "grant_evangelism_bible_sharer_access", serializers.empty
         )
+        allowed_positions = validated_data.pop("allowed_positions", None)
         previous_active = instance.is_active
         membership = super().update(instance, validated_data)
+        if allowed_positions is not None:
+            membership.allowed_positions.set(allowed_positions)
 
         if is_ncc_ministry(membership.ministry):
             if not membership.is_active:

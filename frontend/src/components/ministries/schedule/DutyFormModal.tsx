@@ -1,7 +1,11 @@
 import React, { useEffect, useState } from "react";
 import Modal from "@/src/components/ui/Modal";
 import Button from "@/src/components/ui/Button";
-import { MinistryDuty, MinistryDutyInput } from "@/src/types/ministry";
+import {
+  MinistryDuty,
+  MinistryDutyInput,
+  MinistryPosition,
+} from "@/src/types/ministry";
 import { getLocalTodayDateString } from "@/src/lib/date";
 import {
   combineLocalDateTime,
@@ -13,6 +17,7 @@ interface DutyFormModalProps {
   isOpen: boolean;
   ministryId: number;
   duty?: MinistryDuty | null;
+  positions?: MinistryPosition[];
   onClose: () => void;
   onSubmit: (payload: MinistryDutyInput) => Promise<void>;
 }
@@ -24,6 +29,7 @@ export default function DutyFormModal({
   isOpen,
   ministryId,
   duty,
+  positions = [],
   onClose,
   onSubmit,
 }: DutyFormModalProps) {
@@ -31,10 +37,16 @@ export default function DutyFormModal({
   const [date, setDate] = useState(getLocalTodayDateString());
   const [callTime, setCallTime] = useState("08:00");
   const [releaseTime, setReleaseTime] = useState("11:00");
-  const [slots, setSlots] = useState(1);
+  const [slots, setSlots] = useState("1");
   const [notes, setNotes] = useState("");
+  const [positionId, setPositionId] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const normalizeSlots = (raw: string) => {
+    const n = Number.parseInt(raw, 10);
+    return Number.isFinite(n) && n >= 1 ? String(n) : "1";
+  };
 
   useEffect(() => {
     if (!isOpen) return;
@@ -44,15 +56,17 @@ export default function DutyFormModal({
       setDate(localDateKey(duty.call_time));
       setCallTime(localTimeValue(duty.call_time));
       setReleaseTime(localTimeValue(duty.release_time));
-      setSlots(duty.slots_needed);
+      setSlots(String(duty.slots_needed || 1));
       setNotes(duty.notes);
+      setPositionId(duty.position != null ? String(duty.position) : "");
     } else {
       setTitle("");
       setDate(getLocalTodayDateString());
       setCallTime("08:00");
       setReleaseTime("11:00");
-      setSlots(1);
+      setSlots("1");
       setNotes("");
+      setPositionId("");
     }
   }, [isOpen, duty]);
 
@@ -62,6 +76,8 @@ export default function DutyFormModal({
       setError("Release time must be after call time.");
       return;
     }
+    const slotsNeeded = Number.parseInt(normalizeSlots(slots), 10);
+    setSlots(String(slotsNeeded));
     setSaving(true);
     setError(null);
     try {
@@ -70,8 +86,9 @@ export default function DutyFormModal({
         title,
         call_time: combineLocalDateTime(date, callTime),
         release_time: combineLocalDateTime(date, releaseTime),
-        slots_needed: slots,
+        slots_needed: slotsNeeded,
         notes,
+        position_id: positionId ? Number(positionId) : null,
       });
       onClose();
     } catch (err) {
@@ -143,6 +160,25 @@ export default function DutyFormModal({
             />
           </div>
         </div>
+        {positions.length > 0 && (
+          <div>
+            <label className="block text-xs font-medium text-gray-700 mb-1">
+              Position
+            </label>
+            <select
+              className={inputClass}
+              value={positionId}
+              onChange={(e) => setPositionId(e.target.value)}
+            >
+              <option value="">Any / none</option>
+              {positions.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <div>
           <label className="block text-xs font-medium text-gray-700 mb-1">
             People needed
@@ -152,7 +188,8 @@ export default function DutyFormModal({
             min={1}
             className={inputClass}
             value={slots}
-            onChange={(e) => setSlots(Math.max(1, Number(e.target.value) || 1))}
+            onChange={(e) => setSlots(e.target.value)}
+            onBlur={() => setSlots((prev) => normalizeSlots(prev))}
           />
         </div>
         <div>

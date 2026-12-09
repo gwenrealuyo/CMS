@@ -46,6 +46,8 @@ export interface MinistryMember {
   availability: Record<string, unknown>;
   skills: string;
   notes: string;
+  allowed_position_ids?: number[];
+  allowed_positions?: Array<{ id: number; name: string; sort_order: number }>;
   grant_lessons_teacher_access?: boolean;
   has_lessons_teacher_access?: boolean;
   grant_evangelism_bible_sharer_access?: boolean;
@@ -132,9 +134,42 @@ export interface ScheduleBlackoutWarning {
   start_date: string;
   end_date: string;
   reason: string;
+  ministry_id?: number | null;
 }
 
-export type ScheduleWarning = ScheduleConflictWarning | ScheduleBlackoutWarning;
+export interface ScheduleExceptionWarning {
+  type: "exception";
+  message: string;
+  exception_id: number;
+  pattern: string;
+  weekday: number;
+  week_of_month: number | null;
+  reason: string;
+  ministry_id?: number | null;
+}
+
+export interface SchedulePositionWarning {
+  type: "position";
+  message: string;
+  position_id: number | null;
+  position: string;
+  ministry_id: number;
+}
+
+export type ScheduleWarning =
+  | ScheduleConflictWarning
+  | ScheduleBlackoutWarning
+  | ScheduleExceptionWarning
+  | SchedulePositionWarning;
+
+export interface MinistryPosition {
+  id: number;
+  ministry: number;
+  name: string;
+  sort_order: number;
+  notes: string;
+  created_at?: string;
+}
 
 export interface DutySummary {
   id: number;
@@ -143,6 +178,8 @@ export interface DutySummary {
   event: number | null;
   event_title: string | null;
   occurrence_date: string | null;
+  position: number | null;
+  position_name: string | null;
   title: string;
   call_time: string;
   release_time: string;
@@ -182,6 +219,8 @@ export interface MinistryDuty {
   event: number | null;
   event_title: string | null;
   occurrence_date: string | null;
+  position: number | null;
+  position_name: string | null;
   title: string;
   call_time: string;
   release_time: string;
@@ -198,6 +237,7 @@ export interface MinistryDutyInput {
   ministry: number;
   event?: number | null;
   occurrence_date?: string | null;
+  position_id?: number | null;
   title?: string;
   call_time: string;
   release_time: string;
@@ -211,9 +251,36 @@ export interface GenerateDutiesInput {
   start_date: string;
   end_date: string;
   slots_needed?: number;
+  position_id?: number | null;
+  /** HH:MM or HH:MM:SS — applied to each occurrence date when set. */
+  call_time?: string | null;
+  release_time?: string | null;
 }
 
-export type DutyAvailabilityState = "free" | "conflict" | "blackout";
+export interface RandomAssignProposal {
+  duty_id: number;
+  member_id: number;
+  duty_title: string;
+  position: string;
+  call_time: string;
+  release_time: string;
+  member_name: string;
+  assignment_count: number;
+  month?: string;
+}
+
+export interface RandomAssignResult {
+  assigned: number;
+  duties_touched: number;
+  unfilled_slots: number;
+  skipped_duties: number;
+  preview?: boolean;
+  proposals?: RandomAssignProposal[];
+  skipped_proposals?: number;
+  assignments: DutyAssignment[];
+}
+
+export type DutyAvailabilityState = "free" | "conflict" | "blackout" | "position";
 
 export interface DutyAvailabilityRow {
   member_id: number;
@@ -224,21 +291,55 @@ export interface DutyAvailabilityRow {
   warnings: ScheduleWarning[];
   assignment_id: number | null;
   assignment_status: DutyAssignmentStatus | null;
+  allowed_position_ids?: number[];
 }
 
 export interface MemberBlackout {
   id: number;
   member: UserSummary;
+  ministry: number | null;
+  ministry_name?: string | null;
   start_date: string;
   end_date: string;
   reason: string;
+  created_by?: UserSummary | null;
   created_at: string;
 }
 
 export interface MemberBlackoutInput {
+  member_id?: number;
+  ministry?: number | null;
   start_date: string;
   end_date: string;
   reason?: string;
+}
+
+export type DutyExceptionPattern = "weekday" | "nth_weekday";
+
+export interface DutyException {
+  id: number;
+  member: UserSummary;
+  ministry: number | null;
+  ministry_name?: string | null;
+  pattern: DutyExceptionPattern;
+  weekday: number;
+  week_of_month: number | null;
+  reason: string;
+  active_from: string | null;
+  active_until: string | null;
+  created_by?: UserSummary | null;
+  created_at: string;
+}
+
+export interface DutyExceptionInput {
+  member_id?: number;
+  ministry?: number | null;
+  pattern: DutyExceptionPattern;
+  weekday: number;
+  week_of_month?: number | null;
+  reason?: string;
+  active_from?: string | null;
+  active_until?: string | null;
 }
 
 export type SwapRequestStatus = "open" | "approved" | "rejected" | "cancelled";

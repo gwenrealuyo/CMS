@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import Link from "next/link";
 import { Ministry, MinistryMember, UserSummary } from "@/src/types/ministry";
 import { formatPersonName } from "@/src/lib/name";
 import Button from "@/src/components/ui/Button";
@@ -12,7 +13,6 @@ import {
   getBranchDisplayCode,
 } from "@/src/lib/branchChipColor";
 import { isNccRoster, isBibleSharersRoster } from "@/src/lib/ministries/systemMinistries";
-import MinistrySchedulePanel from "@/src/components/ministries/schedule/MinistrySchedulePanel";
 
 interface MinistryViewProps {
   ministry: Ministry;
@@ -21,7 +21,6 @@ interface MinistryViewProps {
   onHardDelete?: () => void;
   onClose: () => void;
   onViewPerson?: (person: UserSummary) => void;
-  onRefresh?: () => void;
 }
 
 export default function MinistryView({
@@ -31,7 +30,6 @@ export default function MinistryView({
   onHardDelete,
   onClose,
   onViewPerson,
-  onRefresh,
 }: MinistryViewProps) {
   const [memberSearch, setMemberSearch] = useState("");
   const { branches } = useBranches();
@@ -640,11 +638,27 @@ export default function MinistryView({
           )}
 
           {ministry.viewer_can_view_roster !== false && (
-            <MinistrySchedulePanel
-              ministry={ministry}
-              canManage={Boolean(ministry.viewer_can_schedule)}
-              onMinistryRefresh={onRefresh}
-            />
+            <div className="bg-white rounded-lg border border-gray-200 p-4 shadow-sm">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h3 className="text-sm font-semibold text-gray-900">
+                    Duty schedule
+                  </h3>
+                  <p className="text-xs text-gray-600 mt-0.5">
+                    Monthly duties, random assign, positions, and exceptions
+                    live on the full schedule page.
+                  </p>
+                </div>
+                <Link
+                  href={`/ministries/schedule?id=${ministry.id}`}
+                  className="inline-flex"
+                >
+                  <Button className="!px-3 !py-1.5 text-xs">
+                    Open schedule
+                  </Button>
+                </Link>
+              </div>
+            </div>
           )}
         </div>
       </div>

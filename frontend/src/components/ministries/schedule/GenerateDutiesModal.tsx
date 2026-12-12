@@ -9,7 +9,7 @@ import {
   defaultGenerateDutiesRange,
   extractApiError,
 } from "@/src/hooks/useMinistrySchedule";
-import { formatDutyTime } from "./scheduleFormat";
+import { formatDutyDate, formatDutyTime, localDateKey } from "./scheduleFormat";
 
 interface GenerateDutiesModalProps {
   isOpen: boolean;
@@ -50,6 +50,63 @@ function defaultWindowForEvent(
   };
 }
 
+/** Inclusive YYYY-MM-DD window → API datetime bounds (local wall clock). */
+function rangeApiBounds(dateFrom: string, dateTo: string) {
+  return {
+    start: `${dateFrom}T00:00:00`,
+    end: `${dateTo}T23:59:59`,
+  };
+}
+
+function occurrencesInRange(event: Event, dateFrom: string, dateTo: string) {
+  const list = event.occurrences ?? [];
+  if (list.length === 0) return [];
+  return list.filter((occ) => {
+    const key = occ.occurrence_date || localDateKey(occ.start_date);
+    return key >= dateFrom && key <= dateTo;
+  });
+}
+
+const shortDayFmt = new Intl.DateTimeFormat(undefined, {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+});
+
+const shortDateFmt = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+});
+
+function formatOccurrenceDays(starts: string[]): string {
+  if (starts.length === 1) return formatDutyDate(starts[0]);
+  const firstDate = new Date(starts[0]);
+  const lastDate = new Date(starts[starts.length - 1]);
+  const first = shortDayFmt.format(firstDate);
+  const last =
+    firstDate.getDay() === lastDate.getDay()
+      ? shortDateFmt.format(lastDate)
+      : shortDayFmt.format(lastDate);
+  return `${first} – ${last}`;
+}
+
+function eventOptionLabel(
+  event: Event,
+  dateFrom: string,
+  dateTo: string,
+): string {
+  const recurringTag = event.is_recurring ? " (recurring)" : "";
+  if (event.is_recurring) {
+    const inRange = occurrencesInRange(event, dateFrom, dateTo);
+    if (inRange.length > 0) {
+      const days = formatOccurrenceDays(inRange.map((occ) => occ.start_date));
+      const time = formatDutyTime(inRange[0].start_date);
+      return `${event.title}${recurringTag} · ${days} · ${time}`;
+    }
+  }
+  return `${event.title}${recurringTag} · ${formatDutyTime(event.start_date)}`;
+}
+
 export default function GenerateDutiesModal({
   isOpen,
   ministry,
@@ -82,8 +139,13 @@ export default function GenerateDutiesModal({
     if (!isOpen || !startDate || !endDate) return;
     let cancelled = false;
     setLoadingEvents(true);
+    const bounds = rangeApiBounds(startDate, endDate);
     eventsApi
-      .getAll({ start: startDate, end: endDate, booking_status: "approved" })
+      .getAll({
+        start: bounds.start,
+        end: bounds.end,
+        booking_status: "approved",
+      })
       .then((res) => {
         if (cancelled) return;
         const raw = Array.isArray(res.data)
@@ -125,9 +187,9 @@ export default function GenerateDutiesModal({
     () =>
       events.map((ev) => ({
         value: String(ev.id),
-        label: `${ev.title}${ev.is_recurring ? " (recurring)" : ""} · ${formatDutyTime(ev.start_date)}`,
+        label: eventOptionLabel(ev, startDate, endDate),
       })),
-    [events],
+    [events, startDate, endDate],
   );
 
   const pickEvent = (id: string) => {

@@ -237,15 +237,25 @@ export default function Sidebar() {
   };
 
   const renderNavItem = (item: any) => {
-    const isActive = pathname === getPathFromHref(item.href);
+    const itemPath = getPathFromHref(item.href);
+    const hasChildren = Boolean(item.children && item.children.length > 0);
+    // Nested routes (e.g. /ministries/12/schedule) highlight the parent nav item.
+    // Skip prefix matching when the item has children (e.g. People vs Families).
+    const isActive =
+      pathname === itemPath ||
+      (!hasChildren &&
+        itemPath !== "/" &&
+        pathname.startsWith(`${itemPath}/`));
     const isExpanded = expandedSections.includes(item.name);
-    const hasChildren = item.children && item.children.length > 0;
     const childActive =
       hasChildren &&
-      item.children.some(
-        (child: { href: string }) =>
-          pathname === getPathFromHref(child.href)
-      );
+      item.children.some((child: { href: string }) => {
+        const childPath = getPathFromHref(child.href);
+        return (
+          pathname === childPath ||
+          (childPath !== "/" && pathname.startsWith(`${childPath}/`))
+        );
+      });
     const shouldShowChildren = childActive || isExpanded;
 
     return (

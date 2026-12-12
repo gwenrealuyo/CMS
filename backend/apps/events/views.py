@@ -255,8 +255,19 @@ class EventViewSet(viewsets.ModelViewSet):
         start_dt = self._parse_dt(start_param)
         end_dt = self._parse_dt(end_param)
 
+        # Date-range overlap must include long-running recurring series whose
+        # first occurrence (end_date) is before the window, but whose
+        # recurrence_pattern.through still covers the window.
         if start_dt:
-            queryset = queryset.filter(end_date__gte=start_dt)
+            start_day = church_calendar_date(start_dt) or start_dt.date()
+            through_cutoff = start_day.isoformat()
+            queryset = queryset.filter(
+                Q(is_recurring=False, end_date__gte=start_dt)
+                | Q(is_recurring=True)
+            ).exclude(
+                Q(is_recurring=True)
+                & Q(recurrence_pattern__through__lt=through_cutoff)
+            )
         if end_dt:
             queryset = queryset.filter(start_date__lte=end_dt)
         return queryset

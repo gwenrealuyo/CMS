@@ -7,6 +7,7 @@ import { Event } from "@/src/types/event";
 import {
   RecurrenceScope,
   isFirstOccurrence,
+  isMultiDayEvent,
 } from "@/src/lib/events/recurrenceScope";
 
 export type EventDeleteScope = RecurrenceScope;
@@ -68,9 +69,15 @@ export default function EventDeleteModal({
   const showChooser =
     isRecurring && (canChangeOccurrence || canChangeSeries);
 
-  const defaultScope: RecurrenceScope = canChangeOccurrence
-    ? "occurrence"
-    : "series";
+  // Multi-day (daily) edits should default to the whole series so first/last
+  // dates stay visible; single-occurrence is still available as a choice.
+  const isMultiDay = isMultiDayEvent(event);
+  const defaultScope: RecurrenceScope =
+    isEdit && isMultiDay && canChangeSeries
+      ? "series"
+      : canChangeOccurrence
+        ? "occurrence"
+        : "series";
 
   const [scope, setScope] = useState<RecurrenceScope>(defaultScope);
 
@@ -78,11 +85,13 @@ export default function EventDeleteModal({
     ? "event-recurrence-scope-edit"
     : "event-recurrence-scope-delete";
 
+  // Reset only when the chooser opens for a given event/occurrence — do not
+  // clobber the user's radio choice if defaultScope recalculates mid-open.
   useEffect(() => {
-    if (isOpen) {
-      setScope(defaultScope);
-    }
-  }, [defaultScope, isOpen]);
+    if (!isOpen || !event) return;
+    setScope(defaultScope);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally keyed to open target
+  }, [isOpen, event?.id, occurrenceDate, mode]);
 
   if (!event) return null;
 
@@ -186,8 +195,12 @@ export default function EventDeleteModal({
                           </span>
                           <span className="block text-sm text-gray-500">
                             {isEdit
-                              ? `Change ${occurrenceLabel} only. Other weeks stay as they are.`
-                              : `Remove ${occurrenceLabel} only. Other weeks stay on the calendar.`}
+                              ? isMultiDay
+                                ? `Change title, description, or location for ${occurrenceLabel} only. The day stays in this multi-day series.`
+                                : `Change ${occurrenceLabel} only. Other weeks stay as they are.`
+                              : isMultiDay
+                                ? `Remove ${occurrenceLabel} only. Other days stay on the calendar.`
+                                : `Remove ${occurrenceLabel} only. Other weeks stay on the calendar.`}
                           </span>
                         </span>
                       </label>
@@ -214,8 +227,12 @@ export default function EventDeleteModal({
                           </span>
                           <span className="block text-sm text-gray-500">
                             {isEdit
-                              ? `Change ${occurrenceLabel} and later weeks. Earlier weeks stay.`
-                              : `End the series starting ${occurrenceLabel}. Earlier weeks stay.`}
+                              ? isMultiDay
+                                ? `Change ${occurrenceLabel} and later days. Earlier days stay.`
+                                : `Change ${occurrenceLabel} and later weeks. Earlier weeks stay.`
+                              : isMultiDay
+                                ? `End the series starting ${occurrenceLabel}. Earlier days stay.`
+                                : `End the series starting ${occurrenceLabel}. Earlier weeks stay.`}
                           </span>
                         </span>
                       </label>
@@ -242,7 +259,7 @@ export default function EventDeleteModal({
                           </span>
                           <span className="block text-sm text-gray-500">
                             {isEdit
-                              ? "Change every remaining week of this event. Weeks already split into a separate event are not included."
+                              ? "Change the whole series if it has not started yet. If some weeks have already passed, only today and later weeks change. Weeks already split into a separate event are not included."
                               : "Permanently delete every remaining week of this event. Weeks already split into a separate event are not included. This cannot be undone."}
                           </span>
                         </span>

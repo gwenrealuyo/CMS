@@ -22,6 +22,15 @@ export function occurrenceCalendarDate(
   return null;
 }
 
+export function isMultiDayEvent(
+  event: Pick<Event, "is_recurring" | "recurrence_pattern"> | null | undefined
+): boolean {
+  if (!event?.is_recurring) return false;
+  return (
+    String(event.recurrence_pattern?.frequency ?? "").toLowerCase() === "daily"
+  );
+}
+
 export function isFirstOccurrence(
   event: Pick<Event, "start_date">,
   occurrenceDate: string | null
@@ -40,6 +49,27 @@ export function findOccurrence(event: Event, occurrenceDate: string | null) {
   );
 }
 
+export function occurrenceDisplayTitle(
+  event: Pick<Event, "title">,
+  occurrence?: Pick<EventOccurrence, "title"> | null
+): string {
+  return occurrence?.title ?? event.title;
+}
+
+export function occurrenceDisplayDescription(
+  event: Pick<Event, "description">,
+  occurrence?: Pick<EventOccurrence, "description"> | null
+): string {
+  return occurrence?.description ?? event.description ?? "";
+}
+
+export function occurrenceDisplayLocation(
+  event: Pick<Event, "location">,
+  occurrence?: Pick<EventOccurrence, "location"> | null
+): string {
+  return occurrence?.location ?? event.location ?? "";
+}
+
 export function buildScopedEventDraft(
   event: Event,
   scope: RecurrenceScope,
@@ -50,6 +80,15 @@ export function buildScopedEventDraft(
   const end_date = occurrence?.end_date ?? event.end_date;
 
   if (scope === "occurrence") {
+    // Multi-day stays in the series; seed day-specific title/description/location.
+    if (isMultiDayEvent(event)) {
+      return {
+        ...event,
+        title: occurrenceDisplayTitle(event, occurrence),
+        description: occurrenceDisplayDescription(event, occurrence),
+        location: occurrenceDisplayLocation(event, occurrence),
+      };
+    }
     return {
       ...event,
       start_date,

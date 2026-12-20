@@ -141,6 +141,33 @@ def _clean_excluded(raw_excluded, base_date: date, through: date) -> List[date]:
     return sorted(set(parsed))
 
 
+_OVERRIDE_FIELDS = ("title", "description", "location")
+
+
+def _clean_occurrence_overrides(
+    raw_overrides, base_date: date, through: date
+) -> Dict[str, Dict[str, str]]:
+    """Keep per-day title/description/location overrides within the series range."""
+    if not isinstance(raw_overrides, dict):
+        return {}
+
+    cleaned: Dict[str, Dict[str, str]] = {}
+    for raw_day, raw_entry in raw_overrides.items():
+        day = _parse_date(str(raw_day))
+        if day is None or day < base_date or day > through:
+            continue
+        if not isinstance(raw_entry, dict):
+            continue
+        entry: Dict[str, str] = {}
+        for field in _OVERRIDE_FIELDS:
+            if field not in raw_entry or raw_entry[field] is None:
+                continue
+            entry[field] = str(raw_entry[field])
+        if entry:
+            cleaned[day.isoformat()] = entry
+    return cleaned
+
+
 def clean_recurrence_pattern(pattern: Optional[Dict], start: datetime) -> Dict:
     """Normalise the stored recurrence pattern for an event."""
 
@@ -176,6 +203,12 @@ def clean_recurrence_pattern(pattern: Optional[Dict], start: datetime) -> Dict:
         "through": through_candidate.isoformat(),
         "excluded_dates": [d.isoformat() for d in excluded_dates],
     }
+
+    overrides = _clean_occurrence_overrides(
+        pattern.get("occurrence_overrides"), base_date, through_candidate
+    )
+    if overrides:
+        cleaned["occurrence_overrides"] = overrides
 
     if frequency == "daily":
         return cleaned

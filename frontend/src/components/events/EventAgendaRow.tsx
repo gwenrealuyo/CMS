@@ -1,18 +1,25 @@
 "use client";
 
-import { Event } from "@/src/types/event";
+import { Event, EventOccurrence } from "@/src/types/event";
 import { useAuth } from "@/src/contexts/AuthContext";
 import { useEventTypeStyles } from "@/src/contexts/EventTypeStylesContext";
 import EventRecurringChip from "@/src/components/events/EventRecurringChip";
 import YouWerePresentChip from "@/src/components/events/YouWerePresentChip";
 import { formatRecurrenceSummary } from "@/src/lib/events/recurrenceLabel";
 import {
+  occurrenceDisplayLocation,
+  occurrenceDisplayTitle,
+} from "@/src/lib/events/recurrenceScope";
+import {
   occurrenceDateKey,
   viewerAttendanceForOccurrence,
 } from "@/src/lib/events/viewerAttendance";
 
-function formatAgendaLocation(event: Event): string {
-  const location = event.location?.trim() ?? "";
+function formatAgendaLocation(
+  event: Event,
+  occurrence?: Pick<EventOccurrence, "location"> | null
+): string {
+  const location = occurrenceDisplayLocation(event, occurrence).trim();
   const room = event.room_name?.trim() ?? "";
   const branch = event.branch_name?.trim() ?? "";
   const branchHasHq = branch ? /\bhq\b/i.test(branch) : false;
@@ -42,15 +49,16 @@ interface EventAgendaRowProps {
   event: Event;
   occurrenceStartDate: string;
   occurrenceEndDate: string;
+  occurrence?: EventOccurrence | null;
   onClick: () => void;
   size?: EventAgendaRowSize;
   highlighted?: boolean;
   continues?: boolean;
 }
 
-function shouldShowTypeChip(event: Event): boolean {
+function shouldShowTypeChip(event: Event, title: string): boolean {
   const typeLabel = (event.type_display || event.type).trim().toLowerCase();
-  return typeLabel !== event.title.trim().toLowerCase();
+  return typeLabel !== title.trim().toLowerCase();
 }
 
 function ContinuesChip() {
@@ -71,19 +79,21 @@ function PendingChip({ size = "sm" }: { size?: "sm" | "md" }) {
 
 function EventMeta({
   event,
+  displayTitle,
   size = "compact",
   viewerPresent = false,
   viewerMode = null,
   continues = false,
 }: {
   event: Event;
+  displayTitle: string;
   size?: EventAgendaRowSize;
   viewerPresent?: boolean;
   viewerMode?: ReturnType<typeof viewerAttendanceForOccurrence>["mode"];
   continues?: boolean;
 }) {
   const { getChipStyle } = useEventTypeStyles();
-  const showChip = shouldShowTypeChip(event);
+  const showChip = shouldShowTypeChip(event, displayTitle);
   const metaTextClass =
     size === "comfortable" ? "text-xs lg:text-sm" : "text-xs";
 
@@ -222,12 +232,14 @@ function getOccurrenceAttendanceCount(
 
 function EventComfortableDetails({
   event,
+  occurrence,
   occurrenceStartDate,
   viewerPresent,
   viewerMode,
   continues = false,
 }: {
   event: Event;
+  occurrence?: EventOccurrence | null;
   occurrenceStartDate: string;
   viewerPresent: boolean;
   viewerMode: ReturnType<typeof viewerAttendanceForOccurrence>["mode"];
@@ -235,7 +247,7 @@ function EventComfortableDetails({
 }) {
   const { getChipStyle } = useEventTypeStyles();
   const attendeeCount = getOccurrenceAttendanceCount(event, occurrenceStartDate);
-  const locationDisplay = formatAgendaLocation(event);
+  const locationDisplay = formatAgendaLocation(event, occurrence);
   const recurrenceSummary =
     event.is_recurring && event.recurrence_pattern
       ? formatRecurrenceSummary(event.recurrence_pattern)
@@ -376,6 +388,7 @@ export default function EventAgendaRow({
   event,
   occurrenceStartDate,
   occurrenceEndDate,
+  occurrence = null,
   onClick,
   size = "compact",
   highlighted = false,
@@ -383,6 +396,7 @@ export default function EventAgendaRow({
 }: EventAgendaRowProps) {
   const { user } = useAuth();
   const isComfortable = size === "comfortable";
+  const displayTitle = occurrenceDisplayTitle(event, occurrence);
   const timeLabel = formatAgendaTimeLabel(
     occurrenceStartDate,
     occurrenceEndDate,
@@ -459,11 +473,12 @@ export default function EventAgendaRow({
         <>
           <span className="flex-1 min-w-0 sm:hidden">
             <span className="block text-sm font-medium text-foreground line-clamp-2">
-              {event.title}
+              {displayTitle}
             </span>
             <span className="flex items-center gap-2 mt-1 min-w-0 flex-wrap">
               <EventMeta
                 event={event}
+                displayTitle={displayTitle}
                 size={size}
                 viewerPresent={viewerAttendance.present}
                 viewerMode={viewerAttendance.mode}
@@ -474,11 +489,12 @@ export default function EventAgendaRow({
 
           <span className="hidden sm:flex flex-1 min-w-0 items-center gap-2">
             <span className="text-sm font-medium text-foreground truncate min-w-0 flex-1">
-              {event.title}
+              {displayTitle}
             </span>
             <span className="flex items-center gap-2 shrink-0">
               <EventMeta
                 event={event}
+                displayTitle={displayTitle}
                 size={size}
                 viewerPresent={viewerAttendance.present}
                 viewerMode={viewerAttendance.mode}
@@ -493,10 +509,11 @@ export default function EventAgendaRow({
       {isComfortable && (
         <span className="flex min-w-0 flex-col gap-2">
           <span className="text-sm sm:text-base font-semibold text-foreground leading-6 line-clamp-2">
-            {event.title}
+            {displayTitle}
           </span>
           <EventComfortableDetails
             event={event}
+            occurrence={occurrence}
             occurrenceStartDate={occurrenceStartDate}
             viewerPresent={viewerAttendance.present}
             viewerMode={viewerAttendance.mode}

@@ -260,11 +260,16 @@ export const useEvents = (options: UseEventsOptions = {}) => {
   const splitEdit = useCallback(
     async (
       id: string,
-      payload: Partial<Event> & { scope: "occurrence" | "following"; date: string }
+      payload: Partial<Event> & {
+        scope: "occurrence" | "following" | "series";
+        date: string;
+      }
     ) => {
       const response = await eventsApi.splitEdit(id, payload);
       findAndReplaceEvent(response.data.event);
-      findAndReplaceEvent(response.data.created_event);
+      if (response.data.created_event) {
+        findAndReplaceEvent(response.data.created_event);
+      }
       return response.data;
     },
     [findAndReplaceEvent]

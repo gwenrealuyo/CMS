@@ -251,6 +251,7 @@ export default function EventAgendaPanel({
                       <EventAgendaRow
                         key={item.id}
                         event={item.event}
+                        occurrence={item.occurrence}
                         occurrenceStartDate={item.occurrence.start_date}
                         occurrenceEndDate={item.occurrence.end_date}
                         onClick={() => onView(item)}

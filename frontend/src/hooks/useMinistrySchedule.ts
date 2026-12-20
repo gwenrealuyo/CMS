@@ -155,14 +155,17 @@ export const useMinistrySchedule = (ministryId: number | null | undefined) => {
     return response.data;
   };
 
-  const previewRandomAssign = async (): Promise<RandomAssignResult> => {
+  const previewRandomAssign = async (dates?: {
+    start_date: string;
+    end_date: string;
+  }): Promise<RandomAssignResult> => {
     if (!ministryId) {
       throw new Error("Ministry is required");
     }
     const response = await ministryDutiesApi.randomAssign({
       ministry: ministryId,
-      start_date: range.date_from,
-      end_date: range.date_to,
+      start_date: dates?.start_date ?? range.date_from,
+      end_date: dates?.end_date ?? range.date_to,
       preview: true,
     });
     return response.data;
@@ -170,14 +173,15 @@ export const useMinistrySchedule = (ministryId: number | null | undefined) => {
 
   const commitRandomAssign = async (
     proposals: Array<Pick<RandomAssignProposal, "duty_id" | "member_id">>,
+    dates?: { start_date: string; end_date: string },
   ): Promise<RandomAssignResult> => {
     if (!ministryId) {
       throw new Error("Ministry is required");
     }
     const response = await ministryDutiesApi.randomAssign({
       ministry: ministryId,
-      start_date: range.date_from,
-      end_date: range.date_to,
+      start_date: dates?.start_date ?? range.date_from,
+      end_date: dates?.end_date ?? range.date_to,
       proposals,
     });
     await fetchDuties();

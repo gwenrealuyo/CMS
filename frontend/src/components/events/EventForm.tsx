@@ -43,6 +43,8 @@ interface EventFormProps {
   onClose?: () => void;
   eventTypeOptions?: EventTypeFormOption[];
   lockRecurrence?: boolean;
+  /** Multi-day "this occurrence": only title/description/location are editable. */
+  lockSeriesFields?: boolean;
   scopeHint?: string;
   existingEvents?: Event[];
   ignoreOccurrenceDate?: string | null;
@@ -351,6 +353,7 @@ export default function EventForm({
   onClose,
   eventTypeOptions = [],
   lockRecurrence = false,
+  lockSeriesFields = false,
   scopeHint,
   existingEvents = [],
   ignoreOccurrenceDate = null,
@@ -486,6 +489,20 @@ export default function EventForm({
       setEquipmentSelected({});
     }
   }, [canBorrowEquipment]);
+
+  // Church-wide events must use Other / off-site; keep room defaulted there.
+  useEffect(() => {
+    if (!isChurchWide) return;
+    setFormData((prev) => {
+      if (prev.room === OFFSITE_ROOM && !prev.is_room_hold) return prev;
+      return {
+        ...prev,
+        room: OFFSITE_ROOM,
+        is_room_hold: false,
+      };
+    });
+  }, [isChurchWide]);
+
   const selectedTypeOption = useMemo(
     () =>
       visibleTypeOptions.find((option) => option.value === formData.type) ||
@@ -571,11 +588,18 @@ export default function EventForm({
     payload: Partial<Event> | null;
   }>({ isOpen: false, payload: null });
 
-  // Only re-seed when opening a different event/preset — not when async
-  // options refresh defaultFormData and would wipe Multi-day choices.
+  // Re-seed when event, preset, or scoped draft shape changes (e.g. series vs
+  // occurrence). Avoid depending on full defaultFormData identity so async
+  // option refreshes do not wipe Multi-day choices mid-edit.
   const formSeedKey = `${initialData?.id ?? "new"}:${
     presetDate ? formatDateOnly(presetDate) : "none"
-  }:${userBranchId || ""}`;
+  }:${userBranchId || ""}:${initialData?.is_recurring ? "recurring" : "once"}:${
+    initialData?.recurrence_pattern?.frequency ?? "none"
+  }:${initialData?.recurrence_pattern?.through ?? ""}:${
+    initialData?.start_date ?? ""
+  }:${lockRecurrence ? "lock" : "edit"}:${
+    lockSeriesFields ? "day-fields" : "all-fields"
+  }`;
   useEffect(() => {
     setFormData(defaultFormData);
     setRecurrencePattern(initialRecurrence);
@@ -1207,7 +1231,7 @@ export default function EventForm({
                       name="type"
                       value={formData.type}
                       onChange={handleChange}
-                      disabled={isEditingNationalLocked}
+                      disabled={isEditingNationalLocked || lockSeriesFields}
                       className="w-full px-3 py-2 min-h-[44px] border border-gray-300 rounded-lg focus:ring-2 focus:ring-ring focus:border-transparent disabled:bg-gray-100"
                     >
                       {visibleTypeOptions.map((option) => (
@@ -1228,7 +1252,8 @@ export default function EventForm({
                       onChange={handleChange}
                       disabled={
                         (!canPickBranch && !allowsChurchWide) ||
-                        isEditingNationalLocked
+                        isEditingNationalLocked ||
+                        lockSeriesFields
                       }
                       className="w-full px-3 py-2 min-h-[44px] border border-gray-300 rounded-lg focus:ring-2 focus:ring-ring focus:border-transparent disabled:bg-gray-100"
                     >
@@ -1270,9 +1295,9 @@ export default function EventForm({
                       value={formData.room}
                       onChange={handleChange}
                       disabled={
-                        isChurchWide ||
                         (formData.branch === "" && !allowsChurchWide) ||
-                        isEditingNationalLocked
+                        isEditingNationalLocked ||
+                        lockSeriesFields
                       }
                       className="w-full px-3 py-2 min-h-[44px] border border-gray-300 rounded-lg focus:ring-2 focus:ring-ring focus:border-transparent disabled:bg-gray-100"
                     >
@@ -1293,15 +1318,21 @@ export default function EventForm({
                       )}
                     </select>
                   </div>
-                  {formData.room === OFFSITE_ROOM && !isRoomHold && (
+                  {(formData.room === OFFSITE_ROOM && !isRoomHold) ||
+                  lockSeriesFields ? (
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-2">
-                        Location *
+                        Location
+                        {formData.room === OFFSITE_ROOM && !isRoomHold
+                          ? " *"
+                          : ""}
                       </label>
                       <input
                         type="text"
                         name="location"
-                        required
+                        required={
+                          formData.room === OFFSITE_ROOM && !isRoomHold
+                        }
                         value={formData.location}
                         onChange={handleChange}
                         disabled={isEditingNationalLocked}
@@ -1313,13 +1344,13 @@ export default function EventForm({
                         }
                       />
                     </div>
-                  )}
+                  ) : null}
                 </div>
                 {isChurchWide && (
                   <p className="text-xs text-gray-600 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2">
-                    Church-wide AWTA is visible to all branches. Use Other /
-                    off-site for the dedicated venue. Online check-in still uses
-                    Home altar or Cluster house.
+                    Church-wide AWTA is visible to all branches. Choose Other /
+                    off-site, then enter the dedicated venue location. Online
+                    check-in still uses Home altar or Cluster house.
                   </p>
                 )}
                 {isEditingNationalLocked && (
@@ -1334,7 +1365,9 @@ export default function EventForm({
                       type="checkbox"
                       name="is_room_hold"
                       checked={isRoomHold}
-                      disabled={formData.type === "MEETING"}
+                      disabled={
+                        formData.type === "MEETING" || lockSeriesFields
+                      }
                       onChange={handleChange}
                       className="mt-1 h-4 w-4 rounded border-gray-300 text-primary focus:ring-ring"
                     />
@@ -1392,7 +1425,8 @@ export default function EventForm({
                       step={1}
                       value={formData.estimated_headcount}
                       onChange={handleChange}
-                      className="w-full px-3 py-2 min-h-[44px] border border-gray-300 rounded-lg focus:ring-2 focus:ring-ring focus:border-transparent"
+                      disabled={lockSeriesFields}
+                      className="w-full px-3 py-2 min-h-[44px] border border-gray-300 rounded-lg focus:ring-2 focus:ring-ring focus:border-transparent disabled:bg-gray-100"
                       placeholder="Optional"
                     />
                     <p className="mt-1 text-xs text-gray-500">
@@ -1562,7 +1596,10 @@ export default function EventForm({
                 When the event will take place.
               </p>
               <div className="space-y-4">
-                <fieldset disabled={lockRecurrence} className="space-y-2">
+                <fieldset
+                  disabled={lockRecurrence || lockSeriesFields}
+                  className="space-y-2"
+                >
                   <legend className="block text-sm font-medium text-gray-700 mb-2">
                     Schedule type
                   </legend>

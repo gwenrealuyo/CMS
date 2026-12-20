@@ -11,10 +11,20 @@ import {
 } from "@/src/hooks/useMinistrySchedule";
 import { formatDutyDate, formatDutyTime, localDateKey } from "./scheduleFormat";
 
+export type MonthLoadRow = {
+  id: number;
+  name: string;
+  count: number;
+};
+
 interface GenerateDutiesModalProps {
   isOpen: boolean;
   ministry: Ministry;
   positions?: MinistryPosition[];
+  monthLabel?: string;
+  distribution?: MonthLoadRow[];
+  /** Open slots on duties in the currently viewed schedule month. */
+  monthOpenSlots?: number;
   onClose: () => void;
   onGenerate: (payload: {
     event: number;
@@ -24,7 +34,8 @@ interface GenerateDutiesModalProps {
     position_id?: number | null;
     call_time?: string | null;
     release_time?: string | null;
-  }) => Promise<number>;
+  }) => Promise<{ created: number; createdOpenSlots: number }>;
+  onFillRandomly: (range: { start_date: string; end_date: string }) => void;
 }
 
 const inputClass =
@@ -107,12 +118,62 @@ function eventOptionLabel(
   return `${event.title}${recurringTag} · ${formatDutyTime(event.start_date)}`;
 }
 
+function MonthLoadStrip({
+  monthLabel,
+  distribution,
+  openSlots,
+}: {
+  monthLabel: string;
+  distribution: MonthLoadRow[];
+  openSlots: number;
+}) {
+  if (!monthLabel && distribution.length === 0) return null;
+  const zeroCount = distribution.filter((row) => row.count === 0).length;
+  const preview = distribution.slice(0, 8);
+  const extra = distribution.length - preview.length;
+  return (
+    <div className="rounded-md border border-gray-200 bg-gray-50 px-3 py-2">
+      <p className="text-[11px] font-medium text-gray-800">
+        {monthLabel ? `${monthLabel} load` : "This month"}
+        {openSlots > 0 ? (
+          <span className="font-normal text-amber-800">
+            {" "}
+            · {openSlots} open slot{openSlots === 1 ? "" : "s"}
+          </span>
+        ) : distribution.length > 0 ? (
+          <span className="font-normal text-gray-500"> · no open slots</span>
+        ) : null}
+      </p>
+      {distribution.length === 0 ? (
+        <p className="text-[11px] text-gray-500 mt-0.5">
+          No roster assignments in this month yet.
+        </p>
+      ) : (
+        <>
+          <p className="text-[11px] text-gray-600 mt-0.5">
+            {zeroCount} with 0 duties
+            {zeroCount > 0 ? " (first in line for a fair fill)" : ""}
+          </p>
+          <p className="text-[11px] text-gray-700 mt-1 leading-relaxed">
+            {preview.map((row) => `${row.name} ${row.count}`).join(" · ")}
+            {extra > 0 ? ` · +${extra} more` : ""}
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
 export default function GenerateDutiesModal({
   isOpen,
   ministry,
   positions = [],
+  monthLabel = "",
+  distribution = [],
+  monthOpenSlots = 0,
   onClose,
   onGenerate,
+  onFillRandomly,
 }: GenerateDutiesModalProps) {
   const initialRange = useMemo(defaultGenerateDutiesRange, []);
   const callOffset = ministry.default_call_offset_minutes ?? 60;
@@ -134,6 +195,9 @@ export default function GenerateDutiesModal({
   const [loadingEvents, setLoadingEvents] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [step, setStep] = useState<"form" | "next">("form");
+  const [createdCount, setCreatedCount] = useState(0);
+  const [createdOpenSlots, setCreatedOpenSlots] = useState(0);
 
   useEffect(() => {
     if (!isOpen || !startDate || !endDate) return;
@@ -180,6 +244,9 @@ export default function GenerateDutiesModal({
       setError(null);
       setEventId("");
       setPositionId("");
+      setStep("form");
+      setCreatedCount(0);
+      setCreatedOpenSlots(0);
     }
   }, [isOpen]);
 
@@ -220,7 +287,7 @@ export default function GenerateDutiesModal({
     setSaving(true);
     setError(null);
     try {
-      await onGenerate({
+      const result = await onGenerate({
         event: Number(eventId),
         start_date: startDate,
         end_date: endDate,
@@ -230,7 +297,9 @@ export default function GenerateDutiesModal({
         release_time:
           releaseTime.length === 5 ? `${releaseTime}:00` : releaseTime,
       });
-      onClose();
+      setCreatedCount(result.created);
+      setCreatedOpenSlots(result.createdOpenSlots);
+      setStep("next");
     } catch (err) {
       setError(extractApiError(err, "Failed to generate duties."));
     } finally {
@@ -238,13 +307,73 @@ export default function GenerateDutiesModal({
     }
   };
 
+  const handleGenerateAnother = () => {
+    setError(null);
+    if (positions.length > 0) setPositionId("");
+    setStep("form");
+  };
+
+  const canFill = createdOpenSlots > 0 || monthOpenSlots > 0;
+
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Generate Duties from Event"
+      title={
+        step === "next" ? "Duties created" : "Generate Duties from Event"
+      }
       className="md:max-w-lg"
     >
+      {step === "next" ? (
+        <div className="space-y-3">
+          <p className="text-sm text-gray-800">
+            {createdCount > 0
+              ? `Created ${createdCount} ${
+                  createdCount === 1 ? "duty" : "duties"
+                }${
+                  createdOpenSlots > 0
+                    ? ` · ${createdOpenSlots} open slot${
+                        createdOpenSlots === 1 ? "" : "s"
+                      } on this batch`
+                    : ""
+                }.`
+              : "No new duties; those occurrences are already scheduled."}
+          </p>
+          <p className="text-xs text-gray-600">
+            Random fill is fair across the month, including duties from other
+            events.
+            {positions.length > 0
+              ? " Generate another position first if you still need separate rows (e.g. Pre-service, then Post-service)."
+              : ""}
+          </p>
+          <MonthLoadStrip
+            monthLabel={monthLabel}
+            distribution={distribution}
+            openSlots={monthOpenSlots}
+          />
+          <div className="flex flex-wrap justify-end gap-2 pt-2">
+            <Button variant="tertiary" onClick={onClose}>
+              Done
+            </Button>
+            <Button variant="tertiary" onClick={handleGenerateAnother}>
+              {positions.length > 0
+                ? "Generate another position"
+                : "Generate another event"}
+            </Button>
+            <Button
+              disabled={!canFill}
+              onClick={() =>
+                onFillRandomly({
+                  start_date: startDate,
+                  end_date: endDate,
+                })
+              }
+            >
+              Fill randomly
+            </Button>
+          </div>
+        </div>
+      ) : (
       <form onSubmit={handleSubmit} className="space-y-3">
         <p className="text-xs text-gray-600">
           Creates one duty per event occurrence in the date range, using the
@@ -253,6 +382,11 @@ export default function GenerateDutiesModal({
           min after end) when you pick an event. Occurrences that already have
           a duty are skipped.
         </p>
+        <MonthLoadStrip
+          monthLabel={monthLabel}
+          distribution={distribution}
+          openSlots={monthOpenSlots}
+        />
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="block text-xs font-medium text-gray-700 mb-1">
@@ -375,6 +509,7 @@ export default function GenerateDutiesModal({
           </Button>
         </div>
       </form>
+      )}
     </Modal>
   );
 }

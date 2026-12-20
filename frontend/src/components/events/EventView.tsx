@@ -17,6 +17,11 @@ import EventRecurringChip from "@/src/components/events/EventRecurringChip";
 import { formatRecurrenceSummary } from "@/src/lib/events/recurrenceLabel";
 import { isRoomHoldEvent } from "@/src/lib/events/activityTypes";
 import {
+  occurrenceDisplayDescription,
+  occurrenceDisplayLocation,
+  occurrenceDisplayTitle,
+} from "@/src/lib/events/recurrenceScope";
+import {
   occurrenceDateKey,
   viewerAttendanceForOccurrence,
 } from "@/src/lib/events/viewerAttendance";
@@ -106,20 +111,6 @@ export default function EventView({
     event.recurrence_pattern?.excluded_dates?.length || 0;
   const skippedLabel = skippedDatesCount === 1 ? "occurrence" : "occurrences";
 
-  const locationDisplay = useMemo(() => {
-    const location = event.location?.trim() ?? "";
-    if (!location) return "";
-    const branch = event.branch_name?.trim();
-    if (!branch) return location;
-    const branchHasHq = /\bhq\b/i.test(branch);
-    const branchLabel =
-      event.branch_is_headquarters && !branchHasHq ? `${branch} (HQ)` : branch;
-    if (location.toLowerCase().includes(branchLabel.toLowerCase())) {
-      return location;
-    }
-    return `${location} - ${branchLabel}`;
-  }, [event.location, event.branch_name, event.branch_is_headquarters]);
-
   const eventDateKey = useMemo(
     () => occurrenceDateKey(event.start_date),
     [event.start_date]
@@ -161,6 +152,31 @@ export default function EventView({
     event.occurrences,
     event.start_date,
     selectedOccurrenceDate,
+  ]);
+
+  const displayTitle = occurrenceDisplayTitle(event, selectedOccurrence);
+  const displayDescription = occurrenceDisplayDescription(
+    event,
+    selectedOccurrence
+  );
+  const displayLocation = occurrenceDisplayLocation(event, selectedOccurrence);
+
+  const locationDisplay = useMemo(() => {
+    const location = displayLocation.trim();
+    if (!location) return "";
+    const branch = event.branch_name?.trim();
+    if (!branch) return location;
+    const branchHasHq = /\bhq\b/i.test(branch);
+    const branchLabel =
+      event.branch_is_headquarters && !branchHasHq ? `${branch} (HQ)` : branch;
+    if (location.toLowerCase().includes(branchLabel.toLowerCase())) {
+      return location;
+    }
+    return `${location} - ${branchLabel}`;
+  }, [
+    displayLocation,
+    event.branch_name,
+    event.branch_is_headquarters,
   ]);
 
   const displayStart = selectedOccurrence?.start_date ?? event.start_date;
@@ -226,7 +242,7 @@ export default function EventView({
       <div className="flex items-center justify-between p-3 border-b border-gray-200">
         <div>
           <h2 className="text-sm font-medium text-gray-900">Event Details</h2>
-          <p className="text-[11px] text-gray-600 mt-0.5">{event.title}</p>
+          <p className="text-[11px] text-gray-600 mt-0.5">{displayTitle}</p>
         </div>
         <button
           onClick={onClose}
@@ -252,7 +268,7 @@ export default function EventView({
         <div className="space-y-5">
           <div className="bg-white rounded-lg border border-gray-200 p-4 shadow-sm">
             <h3 className="text-xl font-semibold text-foreground mb-3">
-              {event.title}
+              {displayTitle}
             </h3>
             <div className="flex items-center gap-2 flex-wrap">
               <span style={getChipStyle(event.type)}>
@@ -295,13 +311,13 @@ export default function EventView({
             </div>
           </div>
 
-          {event.description && (
+          {displayDescription && (
             <div className="bg-white rounded-lg border border-gray-200 p-4 shadow-sm">
               <h3 className="text-sm font-semibold text-gray-700 uppercase tracking-wide mb-2">
                 Description
               </h3>
               <p className="text-gray-600 leading-relaxed">
-                {event.description}
+                {displayDescription}
               </p>
             </div>
           )}

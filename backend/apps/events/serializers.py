@@ -369,7 +369,25 @@ class EventSerializer(serializers.ModelSerializer):
                 pattern = obj.recurrence_pattern or {}
 
         occurrences = generate_occurrences(obj, pattern, start_dt, end_dt)
-        payload = [occ.as_dict() for occ in occurrences]
+        overrides = {}
+        if isinstance(pattern, dict):
+            overrides = pattern.get("occurrence_overrides") or {}
+        elif isinstance(obj.recurrence_pattern, dict):
+            overrides = obj.recurrence_pattern.get("occurrence_overrides") or {}
+
+        payload = []
+        for occ in occurrences:
+            item = occ.as_dict()
+            day_key = item.get("occurrence_date") or ""
+            over = overrides.get(day_key) if isinstance(overrides, dict) else None
+            if not isinstance(over, dict):
+                over = {}
+            item["title"] = over.get("title", obj.title)
+            item["description"] = over.get(
+                "description", obj.description or ""
+            )
+            item["location"] = over.get("location", obj.location or "")
+            payload.append(item)
         obj._occurrence_cache = payload
         return payload
 
@@ -410,8 +428,32 @@ class EventSerializer(serializers.ModelSerializer):
                 raise ValidationError(
                     "Recurring events require both start_date and end_date."
                 )
+            pattern_for_clean = raw_pattern if raw_pattern is not None else {}
+            # Form payloads often omit occurrence_overrides; keep existing ones
+            # unless the client explicitly sends the key (including {}).
+            if (
+                instance is not None
+                and isinstance(raw_pattern, dict)
+                and "occurrence_overrides" not in raw_pattern
+                and isinstance(instance.recurrence_pattern, dict)
+            ):
+                pattern_for_clean = {
+                    **pattern_for_clean,
+                    "occurrence_overrides": instance.recurrence_pattern.get(
+                        "occurrence_overrides"
+                    )
+                    or {},
+                }
+            elif (
+                instance is not None
+                and raw_pattern is None
+                and isinstance(instance.recurrence_pattern, dict)
+            ):
+                pattern_for_clean = instance.recurrence_pattern
             try:
-                cleaned_pattern = clean_recurrence_pattern(raw_pattern, start_date)
+                cleaned_pattern = clean_recurrence_pattern(
+                    pattern_for_clean, start_date
+                )
             except RecurrencePatternError as exc:
                 raise ValidationError({"recurrence_pattern": str(exc)})
             attrs["recurrence_pattern"] = cleaned_pattern

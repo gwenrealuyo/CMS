@@ -22,7 +22,7 @@ from apps.authentication.permissions import (
     IsAdmin,
 )
 from apps.people.models import ModuleCoordinator
-from core.datetime_utils import church_calendar_date
+from core.datetime_utils import church_calendar_date, church_today, get_church_timezone
 from .models import AttendanceVenue, Event, EventRoom, EventType
 from .permissions import (
     CanApproveEventBooking,
@@ -47,7 +47,11 @@ from .services.conflicts import (
     validate_room_booking,
     validate_sunday_service_uniqueness,
 )
-from .services.recurrence import clean_recurrence_pattern
+from .services.recurrence import (
+    _OVERRIDE_FIELDS,
+    clean_recurrence_pattern,
+    generate_occurrences,
+)
 
 
 class EventFilter(django_filters.FilterSet):
@@ -410,7 +414,15 @@ class EventViewSet(viewsets.ModelViewSet):
         excluded = set(pattern.get("excluded_dates", []))
         excluded.add(target_date.isoformat())
         pattern["excluded_dates"] = sorted(excluded)
-        event.recurrence_pattern = pattern
+        overrides = dict(pattern.get("occurrence_overrides") or {})
+        overrides.pop(target_date.isoformat(), None)
+        if overrides:
+            pattern["occurrence_overrides"] = overrides
+        else:
+            pattern.pop("occurrence_overrides", None)
+        event.recurrence_pattern = clean_recurrence_pattern(
+            pattern, event.start_date
+        )
         event.updated_by = user
         event.save(update_fields=["recurrence_pattern", "updated_by", "updated_at"])
         return None
@@ -605,49 +617,168 @@ class EventViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(event)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
-    @action(detail=True, methods=["post"], url_path="split-edit")
-    def split_edit(self, request, pk=None):
-        """Apply an edit to one occurrence or this-and-following weeks."""
-        event = self.get_object()
+    def _remap_payload_to_day(self, payload, target_day):
+        """Keep submitted time-of-day / duration; place start on target_day."""
+        start = self._parse_dt(payload.get("start_date"))
+        end = self._parse_dt(payload.get("end_date"))
+        if not start:
+            return payload
 
-        if not event.is_recurring:
+        tz = get_church_timezone()
+        local_start = timezone.localtime(start, tz)
+        remapped_start = local_start.replace(
+            year=target_day.year,
+            month=target_day.month,
+            day=target_day.day,
+        )
+        remapped = {**payload, "start_date": remapped_start.isoformat()}
+        if end is not None:
+            remapped["end_date"] = (remapped_start + (end - start)).isoformat()
+        return remapped
+
+    def _apply_occurrence_override(self, event, target_date, payload, user):
+        """Patch title/description/location for one multi-day occurrence in-place."""
+        pattern = clean_recurrence_pattern(event.recurrence_pattern, event.start_date)
+        start_day = church_calendar_date(event.start_date)
+        through_day = date.fromisoformat(pattern["through"])
+        if target_date < start_day or target_date > through_day:
+            return self._date_out_of_range_response()
+        if target_date.isoformat() in set(pattern.get("excluded_dates") or []):
             return Response(
-                {"detail": "Event is not recurring."},
+                {"date": ["This occurrence is already excluded from the series."]},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        scope = request.data.get("scope")
-        if scope not in ("occurrence", "following"):
+        overrides = dict(pattern.get("occurrence_overrides") or {})
+        day_key = target_date.isoformat()
+        entry = dict(overrides.get(day_key) or {})
+        for field in _OVERRIDE_FIELDS:
+            if field not in payload:
+                continue
+            value = payload.get(field)
+            if value is None:
+                entry.pop(field, None)
+            else:
+                entry[field] = str(value)
+
+        # Drop fields that match the series defaults so the day stays in sync.
+        for field in list(entry.keys()):
+            base_value = getattr(event, field, None) or ""
+            if entry.get(field, "") == str(base_value):
+                entry.pop(field, None)
+
+        if entry:
+            overrides[day_key] = entry
+        else:
+            overrides.pop(day_key, None)
+
+        if overrides:
+            pattern["occurrence_overrides"] = overrides
+        else:
+            pattern.pop("occurrence_overrides", None)
+
+        event.recurrence_pattern = clean_recurrence_pattern(
+            pattern, event.start_date
+        )
+        event.updated_by = user
+        event.save(
+            update_fields=["recurrence_pattern", "updated_by", "updated_at"]
+        )
+        event.refresh_from_db()
+        return Response(
+            {
+                "event": self.get_serializer(event).data,
+                "created_event": None,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    def _split_edit_series(self, event, payload, request):
+        """Edit whole series if unstarted; otherwise only today and later weeks."""
+        pattern = clean_recurrence_pattern(event.recurrence_pattern, event.start_date)
+        occurrences = generate_occurrences(event, pattern)
+        today = church_today()
+
+        has_past = False
+        first_future = None
+        for occ in occurrences:
+            occ_day = church_calendar_date(occ.start)
+            if occ_day is None:
+                continue
+            if occ_day < today:
+                has_past = True
+            elif first_future is None:
+                first_future = occ_day
+
+        if not has_past:
+            # Whole-series edit replaces day-specific title/description overrides.
+            if isinstance(payload.get("recurrence_pattern"), dict):
+                payload = {
+                    **payload,
+                    "recurrence_pattern": {
+                        **payload["recurrence_pattern"],
+                        "occurrence_overrides": {},
+                    },
+                }
+            elif event.recurrence_pattern:
+                payload = {
+                    **payload,
+                    "recurrence_pattern": {
+                        **(event.recurrence_pattern or {}),
+                        "occurrence_overrides": {},
+                    },
+                }
+            serializer = self.get_serializer(event, data=payload)
+            serializer.is_valid(raise_exception=True)
+            self.perform_update(serializer)
+            event.refresh_from_db()
             return Response(
-                {"scope": ["Must be 'occurrence' or 'following'."]},
+                {
+                    "event": self.get_serializer(event).data,
+                    "created_event": None,
+                },
+                status=status.HTTP_200_OK,
+            )
+
+        if first_future is None:
+            return Response(
+                {"detail": "No future occurrences left to edit."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        target_date, error = self._parse_occurrence_date(request.data.get("date"))
-        if error:
-            return error
+        payload = self._remap_payload_to_day(payload, first_future)
+        return self._split_edit_create(
+            event,
+            payload,
+            request,
+            scope="following",
+            target_date=first_future,
+        )
 
-        payload = {
-            key: value
-            for key, value in request.data.items()
-            if key not in ("scope", "date")
-        }
-        if "branch" not in payload:
-            payload["branch"] = event.branch_id
+    def _split_edit_create(self, event, payload, request, *, scope, target_date):
         if scope == "occurrence":
-            payload["is_recurring"] = False
-            payload["recurrence_pattern"] = None
+            payload = {
+                **payload,
+                "is_recurring": False,
+                "recurrence_pattern": None,
+            }
+        elif isinstance(payload.get("recurrence_pattern"), dict):
+            # Following / mid-series splits start a fresh schedule without
+            # carrying day-specific overrides from the truncated series.
+            payload = {
+                **payload,
+                "recurrence_pattern": {
+                    **payload["recurrence_pattern"],
+                    "occurrence_overrides": {},
+                },
+            }
 
         create_serializer = self.get_serializer(data=payload)
         create_serializer.context["schedule_ignore_event_id"] = event.pk
         if scope == "occurrence":
-            create_serializer.context["schedule_ignore_dates"] = {
-                target_date
-            }
+            create_serializer.context["schedule_ignore_dates"] = {target_date}
         else:
-            create_serializer.context["schedule_ignore_dates_gte"] = (
-                target_date
-            )
+            create_serializer.context["schedule_ignore_dates_gte"] = target_date
         create_serializer.is_valid(raise_exception=True)
 
         with transaction.atomic():
@@ -685,6 +816,62 @@ class EventViewSet(viewsets.ModelViewSet):
                 "created_event": self.get_serializer(new_event).data,
             },
             status=status.HTTP_201_CREATED,
+        )
+
+    @action(detail=True, methods=["post"], url_path="split-edit")
+    def split_edit(self, request, pk=None):
+        """Apply an edit to one occurrence, this-and-following, or entire series."""
+        event = self.get_object()
+
+        if not event.is_recurring:
+            return Response(
+                {"detail": "Event is not recurring."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        scope = request.data.get("scope")
+        if scope not in ("occurrence", "following", "series"):
+            return Response(
+                {
+                    "scope": [
+                        "Must be 'occurrence', 'following', or 'series'."
+                    ]
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        payload = {
+            key: value
+            for key, value in request.data.items()
+            if key not in ("scope", "date")
+        }
+        if "branch" not in payload:
+            payload["branch"] = event.branch_id
+
+        if scope == "series":
+            return self._split_edit_series(event, payload, request)
+
+        target_date, error = self._parse_occurrence_date(request.data.get("date"))
+        if error:
+            return error
+
+        # Multi-day (daily) "this occurrence" keeps the day in the series and
+        # stores title/description/location overrides instead of splitting out.
+        if scope == "occurrence":
+            pattern = clean_recurrence_pattern(
+                event.recurrence_pattern, event.start_date
+            )
+            if pattern.get("frequency") == "daily":
+                return self._apply_occurrence_override(
+                    event, target_date, payload, request.user
+                )
+
+        return self._split_edit_create(
+            event,
+            payload,
+            request,
+            scope=scope,
+            target_date=target_date,
         )
 
     def _recheck_schedule_conflicts(self, event):

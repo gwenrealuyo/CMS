@@ -30,7 +30,7 @@ Events use one of three schedule kinds in the form (mutually exclusive):
 | **Multi-day** | `is_recurring: true`, `recurrence_pattern.frequency: "daily"`, `through` = last date | One occurrence per calendar day from the first date through `through`, each using the same daily start/end times (e.g. Youth Revival Nov 10–12, 8:00 AM–12:00 PM each day). Agenda cards are normal (no Continues). |
 | **Recurring** | `is_recurring: true`, weekly / every-2-weeks / monthly pattern | Existing series expansion. |
 
-Multi-day reuses exclude / end-series / split-edit the same way as weekly/monthly. Existing one-off events with a long wall-clock `start`→`end` span are not migrated; they remain one continuous occurrence.
+Multi-day reuses exclude / end-series the same way as weekly/monthly. Editing **This occurrence** on a multi-day series does not split the day out — it stores `occurrence_overrides` on the pattern. Existing one-off events with a long wall-clock `start`→`end` span are not migrated; they remain one continuous occurrence.
 
 ### Multi-day payload example
 
@@ -108,9 +108,9 @@ Room booking / meeting-only mode is driven by **`Event.is_room_hold`** (not sole
 - `EventCard`, `EventView`, and `EventCalendar` render dates in the viewer’s locale via `toLocaleDateString` / `toLocaleTimeString`.
 - The Events page filters support search, type, year, and month. Approvers also get a **Manage Pending** button (count of pending bookings, `?booking=pending`). While that queue is open, month is set to All Months so requests are not hidden by the calendar. Month defaults to the calendar’s current view and includes an “All Months” option; “All Months” requires a specific year (Year cannot be “All”).
 - Deleting or editing a recurring event from the detail view asks what to apply:
-  - **This occurrence** — delete uses `POST /api/events/{id}/exclude-occurrence/`; edit uses `POST /api/events/{id}/split-edit/` with `scope=occurrence` (that week becomes its own event; the date is excluded from the original series).
+  - **This occurrence** — delete uses `POST /api/events/{id}/exclude-occurrence/`. For weekly/monthly edit, `POST /api/events/{id}/split-edit/` with `scope=occurrence` splits that week into its own event and excludes the date from the original series. For **multi-day** (`frequency=daily`) edit, the same endpoint stores per-day `title` / `description` / `location` under `recurrence_pattern.occurrence_overrides` and keeps the day in the series (no split). Occurrence payloads expose those overrides for agenda/detail display.
   - **This and following occurrences** — delete uses `POST /api/events/{id}/end-recurrence/`; edit uses `split-edit` with `scope=following` (original series ends the day before; a new event continues from the selected date).
-  - **Entire series** — edit is a normal `PUT /api/events/{id}/`. Delete is `DELETE /api/events/{id}/` for Admin, Pastor, and Events Coordinator / Senior Coordinator. Split-off weeks from an earlier occurrence/following edit are not included.
+  - **Entire series** — edit uses `POST /api/events/{id}/split-edit/` with `scope=series`. If no occurrence has passed yet (church calendar), the master event is updated in place and day-specific overrides are cleared. If some weeks have already passed, the original series is truncated and a new event continues from the first today-or-later occurrence (same split pattern as following). Delete is `DELETE /api/events/{id}/` for Admin, Pastor, and Events Coordinator / Senior Coordinator. Split-off weeks from an earlier occurrence/following edit are not included.
 - Coordinators with Events write can skip a week, end from a date, or delete the whole remaining series. One-off event delete uses the same Events-write permission. Type/room hard-delete stays admin-only.
 - Occurrence skip/edit/delete use the church calendar day (`occurrence_date`, Asia/Manila), not the UTC date of the ISO timestamp.
 - Excluding a week or ending/splitting the series keeps existing attendance (moved onto the new event when splitting). Deleting the entire series cascades those records.

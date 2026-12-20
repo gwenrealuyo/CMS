@@ -7,6 +7,10 @@ export interface EventOccurrence {
   end_date: string;
   occurrence_date?: string;
   is_base_occurrence: boolean;
+  /** Per-day override when present (multi-day series). */
+  title?: string;
+  description?: string;
+  location?: string;
 }
 
 export type RecurrenceFrequency = "daily" | "weekly" | "monthly";
@@ -21,6 +25,11 @@ export interface RecurrencePattern {
   week_of_month?: number;
   through: string;
   excluded_dates?: string[];
+  /** Multi-day per-day title/description/location patches (YYYY-MM-DD keys). */
+  occurrence_overrides?: Record<
+    string,
+    { title?: string; description?: string; location?: string }
+  >;
 }
 
 /** @deprecated Use RecurrencePattern */

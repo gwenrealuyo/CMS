@@ -1133,9 +1133,12 @@ export const eventsApi = {
     api.post<Event>(`/events/${id}/end-recurrence/`, payload),
   splitEdit: (
     id: string,
-    payload: Partial<Event> & { scope: "occurrence" | "following"; date: string }
+    payload: Partial<Event> & {
+      scope: "occurrence" | "following" | "series";
+      date: string;
+    }
   ) =>
-    api.post<{ event: Event; created_event: Event }>(
+    api.post<{ event: Event; created_event: Event | null }>(
       `/events/${id}/split-edit/`,
       payload
     ),

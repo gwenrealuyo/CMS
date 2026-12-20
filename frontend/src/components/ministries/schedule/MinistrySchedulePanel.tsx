@@ -66,6 +66,10 @@ export default function MinistrySchedulePanel({
   const [fillPreviewDutyId, setFillPreviewDutyId] = useState<number | null>(
     null,
   );
+  const [randomRange, setRandomRange] = useState<{
+    start_date: string;
+    end_date: string;
+  } | null>(null);
   const [assignDutyId, setAssignDutyId] = useState<number | null>(null);
   const [deleteDuty, setDeleteDuty] = useState<MinistryDuty | null>(null);
   const [removeAssignment, setRemoveAssignment] =
@@ -73,11 +77,23 @@ export default function MinistrySchedulePanel({
   const [busy, setBusy] = useState(false);
   const [newPositionName, setNewPositionName] = useState("");
 
-  const loadRandomPreview = async () => {
+  const loadRandomPreview = async (
+    dates?: { start_date: string; end_date: string } | null,
+  ) => {
     setRandomPreviewLoading(true);
     setRandomPreviewError(null);
+    let useDates: { start_date: string; end_date: string } | undefined;
+    if (dates === null) {
+      setRandomRange(null);
+      useDates = undefined;
+    } else if (dates) {
+      setRandomRange(dates);
+      useDates = dates;
+    } else {
+      useDates = randomRange ?? undefined;
+    }
     try {
-      const res = await schedule.previewRandomAssign();
+      const res = await schedule.previewRandomAssign(useDates);
       setRandomProposals(res.proposals || []);
       setRandomUnfilled(res.unfilled_slots || 0);
     } catch (err) {
@@ -91,7 +107,17 @@ export default function MinistrySchedulePanel({
   const openRandomPreview = async () => {
     setFillPreviewDutyId(null);
     setRandomPreviewOpen(true);
-    await loadRandomPreview();
+    await loadRandomPreview(null);
+  };
+
+  const openFillAfterGenerate = async (dates: {
+    start_date: string;
+    end_date: string;
+  }) => {
+    setGenerateOpen(false);
+    setFillPreviewDutyId(null);
+    setRandomPreviewOpen(true);
+    await loadRandomPreview(dates);
   };
 
   const loadFillPreview = async (dutyId: number) => {
@@ -172,6 +198,16 @@ export default function MinistrySchedulePanel({
       return a.name.localeCompare(b.name);
     });
   }, [duties, ministry.memberships]);
+
+  const monthOpenSlots = useMemo(
+    () =>
+      duties.reduce(
+        (sum, duty) =>
+          sum + Math.max(0, duty.slots_needed - duty.filled_count),
+        0,
+      ),
+    [duties],
+  );
 
   const assignDuty = useMemo(
     () => duties.find((d) => d.id === assignDutyId) ?? null,
@@ -601,18 +637,27 @@ export default function MinistrySchedulePanel({
             isOpen={generateOpen}
             ministry={ministry}
             positions={schedule.positions}
+            monthLabel={monthLabel}
+            distribution={distribution}
+            monthOpenSlots={monthOpenSlots}
             onClose={() => setGenerateOpen(false)}
+            onFillRandomly={openFillAfterGenerate}
             onGenerate={async (payload) => {
               const res = await schedule.generateDuties({
                 ministry: ministry.id,
                 ...payload,
               });
-              toast.success(
-                res.created
-                  ? `Created ${res.created} duties.`
-                  : "No new duties; all occurrences already scheduled.",
+              const [y, m] = payload.start_date.split("-").map(Number);
+              if (y && m) {
+                const next = calendarMonthRange(y, m - 1);
+                if (next.date_from !== range.date_from) setRange(next);
+              }
+              const createdOpenSlots = (res.duties || []).reduce(
+                (sum, duty) =>
+                  sum + Math.max(0, duty.slots_needed - duty.filled_count),
+                0,
               );
-              return res.created;
+              return { created: res.created, createdOpenSlots };
             }}
           />
           <AssignMemberModal
@@ -643,6 +688,7 @@ export default function MinistrySchedulePanel({
             onClose={() => {
               setRandomPreviewOpen(false);
               setFillPreviewDutyId(null);
+              setRandomRange(null);
               setRandomProposals([]);
               setRandomPreviewError(null);
             }}
@@ -660,7 +706,10 @@ export default function MinistrySchedulePanel({
                         fillPreviewDutyId,
                         selected,
                       )
-                    : await schedule.commitRandomAssign(selected);
+                    : await schedule.commitRandomAssign(
+                        selected,
+                        randomRange ?? undefined,
+                      );
                 toast.success(
                   res.assigned
                     ? `Assigned ${res.assigned}.${
@@ -672,6 +721,7 @@ export default function MinistrySchedulePanel({
                 );
                 setRandomPreviewOpen(false);
                 setFillPreviewDutyId(null);
+                setRandomRange(null);
                 setRandomProposals([]);
               } catch (err) {
                 toast.error(extractApiError(err, "Random assign failed"));

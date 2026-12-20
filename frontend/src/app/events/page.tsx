@@ -25,6 +25,7 @@ import EventDeleteModal, {
 import {
   RecurrenceScope,
   buildScopedEventDraft,
+  isMultiDayEvent,
   occurrenceCalendarDate,
   toDateKey,
 } from "@/src/lib/events/recurrenceScope";
@@ -557,9 +558,9 @@ export default function EventsPage() {
       const lowerQuery = debouncedSearchQuery.toLowerCase();
       filtered = filtered.filter((item) => {
         const searchableText = [
-          item.event.title,
-          item.event.description,
-          item.event.location,
+          item.occurrence.title ?? item.event.title,
+          item.occurrence.description ?? item.event.description,
+          item.occurrence.location ?? item.event.location,
           item.event.type_display,
         ]
           .join(" ")
@@ -697,11 +698,18 @@ export default function EventsPage() {
   const handleUpdateEvent = async (eventData: Partial<Event>) => {
     if (!viewEditEvent) return;
     try {
-      const occurrenceDate = toLocalDayKey(viewOccurrenceDate);
-      let result: Event | { event: Event; created_event: Event } | void;
+      const occurrenceDate =
+        toLocalDayKey(viewOccurrenceDate) ||
+        toLocalDayKey(viewEditEvent.start_date);
+      let result:
+        | Event
+        | { event: Event; created_event: Event | null }
+        | void;
       if (
         viewEditEvent.is_recurring &&
-        (editScope === "occurrence" || editScope === "following")
+        (editScope === "occurrence" ||
+          editScope === "following" ||
+          editScope === "series")
       ) {
         if (!occurrenceDate) {
           throw new Error("Missing occurrence date");
@@ -720,20 +728,18 @@ export default function EventsPage() {
       setViewMode("edit");
       setEditScope(null);
       const previousStatus = viewEditEvent.booking_status;
+      const splitResult =
+        result && "created_event" in result ? result : null;
+      const primaryEvent =
+        splitResult?.created_event ??
+        splitResult?.event ??
+        (result && "title" in result ? result : null);
       const title =
-        (result && "created_event" in result
-          ? result.created_event.title
-          : result && "title" in result
-            ? result.title
-            : null) ||
-        eventData.title ||
-        viewEditEvent.title;
-      const updated =
-        result && "created_event" in result ? result.created_event : result;
+        primaryEvent?.title || eventData.title || viewEditEvent.title;
       const nowPending =
-        updated &&
-        "booking_status" in updated &&
-        updated.booking_status === "pending" &&
+        primaryEvent &&
+        "booking_status" in primaryEvent &&
+        primaryEvent.booking_status === "pending" &&
         previousStatus === "approved";
       toast.success(
         nowPending
@@ -745,7 +751,7 @@ export default function EventsPage() {
             : "Event updated successfully."
       );
       requestNotificationsRefetch();
-      return result && "created_event" in result ? result.created_event : result;
+      return primaryEvent ?? undefined;
     } catch (err) {
       console.error(err);
       toast.error(getErrorMessage(err, "Failed to update event. Please try again."));
@@ -1506,6 +1512,7 @@ export default function EventsPage() {
               canEditViewEvent
                 ? ({ occurrenceDate }) => {
                     if (viewedEvent.is_recurring && canWriteEventsAccess) {
+                      setEditScope(null);
                       setViewOccurrenceDate(occurrenceDate);
                       setEditChooser({
                         isOpen: true,
@@ -1561,6 +1568,11 @@ export default function EventsPage() {
           />
         ) : (
           <EventForm
+            key={
+              viewEditEvent
+                ? `edit-${viewEditEvent.id}-${editScope ?? "none"}-${viewOccurrenceDate ?? ""}`
+                : "create"
+            }
             eventTypeOptions={eventFormTypeOptions}
             onSubmit={viewEditEvent ? handleUpdateEvent : handleCreateEvent}
             initialData={
@@ -1576,13 +1588,22 @@ export default function EventsPage() {
             }
             presetDate={viewEditEvent ? null : selectedDate}
             lockRecurrence={editScope === "occurrence"}
+            lockSeriesFields={
+              editScope === "occurrence" && isMultiDayEvent(viewEditEvent)
+            }
             scopeHint={
               editScope === "occurrence"
-                ? "Editing this occurrence only. Other weeks of the series will not change."
+                ? isMultiDayEvent(viewEditEvent)
+                  ? "Editing this day only (title, description, location). It stays part of the multi-day series."
+                  : "Editing this occurrence only. Other weeks of the series will not change."
                 : editScope === "following"
-                  ? "Editing this date and later weeks. Earlier weeks stay as they are."
+                  ? isMultiDayEvent(viewEditEvent)
+                    ? "Editing this date and later days. Earlier days stay as they are."
+                    : "Editing this date and later weeks. Earlier weeks stay as they are."
                   : editScope === "series"
-                    ? "Editing the entire series."
+                    ? isMultiDayEvent(viewEditEvent)
+                      ? "Editing the entire multi-day series. Day-specific title or description overrides are cleared. Past days stay as they were if the series has already started."
+                      : "Editing the entire series. Past weeks stay as they were if the series has already started."
                     : undefined
             }
             existingEvents={events}

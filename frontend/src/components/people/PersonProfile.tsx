@@ -1325,10 +1325,12 @@ export default function PersonProfile({
                         />
                       </svg>
                       <p>No journey timeline yet</p>
-                      <p className="text-sm">
-                        Add journeys in the Journey Timeline tab when editing
-                        this person
-                      </p>
+                      {!hideEditButton && (
+                        <p className="text-sm">
+                          Add journeys in the Journey Timeline tab when editing
+                          this person
+                        </p>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1339,84 +1341,86 @@ export default function PersonProfile({
       </div>
 
       {/* Footer */}
-      <div
-        className={`border-t border-gray-200 ${
-          isPanelMode
-            ? "bg-white p-3"
-            : `bg-gray-50 ${activeTab === "timeline" ? "p-3 md:p-4" : "p-3 md:p-4 lg:p-6"}`
-        }`}
-      >
-        {activeTab === "overview" ? (
-          <div className="flex flex-nowrap items-center gap-2 w-full overflow-x-auto">
-            <div className="flex flex-nowrap items-center gap-2 shrink-0">
-              {!hideDeleteButton && (
-                <DeletePersonButton
-                  onClick={onDelete}
-                  buttonClassName={footerActionBtnClass}
-                />
-              )}
-            </div>
-            <div className="flex flex-nowrap items-center gap-2 shrink-0 ml-auto">
-              {canResetPassword && (
-                <Button
-                  onClick={() => setResetPasswordOpen(true)}
-                  variant="secondary"
-                  className={`${resetPasswordBtnClass} ${footerActionBtnClass}`}
-                >
-                  Reset password
-                </Button>
-              )}
-              {!hideEditButton && (
-                <Button
-                  onClick={onEdit}
-                  variant="secondary"
-                  className={`!text-primary bg-white border border-primary/20 hover:bg-primary/10 hover:border-primary/30 flex items-center justify-center space-x-2 ${footerActionBtnClass}`}
-                >
-                  <svg
-                    className="w-4 h-4"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
+      {!(activeTab === "timeline" && hideEditButton) && (
+        <div
+          className={`border-t border-gray-200 ${
+            isPanelMode
+              ? "bg-white p-3"
+              : `bg-gray-50 ${activeTab === "timeline" ? "p-3 md:p-4" : "p-3 md:p-4 lg:p-6"}`
+          }`}
+        >
+          {activeTab === "overview" ? (
+            <div className="flex flex-nowrap items-center gap-2 w-full overflow-x-auto">
+              <div className="flex flex-nowrap items-center gap-2 shrink-0">
+                {!hideDeleteButton && (
+                  <DeletePersonButton
+                    onClick={onDelete}
+                    buttonClassName={footerActionBtnClass}
+                  />
+                )}
+              </div>
+              <div className="flex flex-nowrap items-center gap-2 shrink-0 ml-auto">
+                {canResetPassword && (
+                  <Button
+                    onClick={() => setResetPasswordOpen(true)}
+                    variant="secondary"
+                    className={`${resetPasswordBtnClass} ${footerActionBtnClass}`}
                   >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
-                    />
-                  </svg>
-                  <span>Edit</span>
-                </Button>
-              )}
+                    Reset password
+                  </Button>
+                )}
+                {!hideEditButton && (
+                  <Button
+                    onClick={onEdit}
+                    variant="secondary"
+                    className={`!text-primary bg-white border border-primary/20 hover:bg-primary/10 hover:border-primary/30 flex items-center justify-center space-x-2 ${footerActionBtnClass}`}
+                  >
+                    <svg
+                      className="w-4 h-4"
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth={2}
+                        d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
+                      />
+                    </svg>
+                    <span>Edit</span>
+                  </Button>
+                )}
+              </div>
             </div>
-          </div>
-        ) : (
-          <Button
-            onClick={onAddTimeline}
-            variant="primary"
-            className={`w-full flex items-center justify-center space-x-2 ${
-              isPanelMode
-                ? "h-10 px-4 text-sm font-medium"
-                : "py-3 px-4 text-sm font-medium min-h-[44px]"
-            }`}
-          >
-            <svg
-              className="w-4 h-4"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
+          ) : (
+            <Button
+              onClick={onAddTimeline}
+              variant="primary"
+              className={`w-full flex items-center justify-center space-x-2 ${
+                isPanelMode
+                  ? "h-10 px-4 text-sm font-medium"
+                  : "py-3 px-4 text-sm font-medium min-h-[44px]"
+              }`}
             >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M12 6v6m0 0v6m0-6h6m-6 0H6"
-              />
-            </svg>
-            <span>Add/Edit Timeline</span>
-          </Button>
-        )}
-      </div>
+              <svg
+                className="w-4 h-4"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M12 6v6m0 0v6m0-6h6m-6 0H6"
+                />
+              </svg>
+              <span>Add/Edit Timeline</span>
+            </Button>
+          )}
+        </div>
+      )}
 
       {canResetPassword && (
         <AdminResetPasswordModal

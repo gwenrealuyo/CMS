@@ -578,7 +578,7 @@ The main page includes tabs for different views:
 - **Groups Tab**: Manage evangelism groups (see [Groups tab listing](#groups-tab-listing) below)
 - **Prospects Tab**: Browse invited visitors (senior cluster/evangelism coordinators, pastors, admins). Default filter is Invited / not dropped off. Filters: branch, cluster, stage, source (**Cluster** = recorded on a cluster weekly report or endorsed; **Evangelism** = linked to an evangelism group; not copied from the inviter’s cluster). **Update** on Invited rows opens a **Mark attended** modal (activity date + first activity). Clustering / Bible Study / BS-Cluster Evangelism must be recorded on the matching weekly report instead. Rows show pipeline chips and a People profile link after attendance. Global search uses `?tab=prospects&open={id}` and omits prospects that already have a People profile (`?person_isnull=true`).
 - **Each 1 Reach 1 Tab**: Track conversion goals and progress
-- **Tally Tab**: People tally (Invited, Attended, Followed up, NCC, Baptized, Received HG, Reached, Unique HC). Default **By cluster** compares clusters in the selected branch for All / YTD / quarter / custom months; **By month** is the year grid. Click a count to open the drill-down modal; click a cluster name to open By month for that cluster
+- **Tally Tab**: People tally (Invited, Attended, Followed up, NCC, Baptized, Received HG, Reached, Unique HC). Default **By cluster** compares clusters in the selected branch for All / YTD / quarter / custom months; **By month** is the year grid. Click a count to open the drill-down modal; click a linked name to open that person’s profile overlay; click a cluster name to open By month for that cluster
 - **Reports Tab**: Weekly unified tally (evangelism + cluster weekly reports)
 - **Bible Sharers Tab**: People directory of Bible Sharers (roster vs assigned vs grant-only) plus cluster coverage
 
@@ -782,12 +782,13 @@ The Groups tab toolbar mirrors the clusters page layout:
   - Layout: **By cluster** (default; cluster rows, month window filter) and **By month** (12-month grid plus year Total row, cluster/group filter)
   - Columns: Cluster or Month, Invited, Attended, Followed up, NCC, Baptized, Received HG, Reached, **UNIQUE HC**
   - Multi-column counting: one person can appear in every stage column they achieved in the window; Unique HC counts them once across harvest columns (union across selected months, not a sum of monthly Unique HC; Followed up is excluded)
-  - Clicking a non-zero count opens `TallyDrilldownModal`; for Unique HC, milestone chips (Invited, Attended, NCC / lessons started, Lessons Finished, Baptism, Holy Ghost, Reached) whose dates fall in the selected months are emphasized. Lessons Finished without a trustworthy date shows as “date unknown” and is not month-highlighted
+  - Clicking a non-zero count opens `TallyDrilldownModal`; a linked name opens that person’s profile overlay. For Unique HC, milestone chips (Invited, Attended, NCC / lessons started, Lessons Finished, Baptism, Holy Ghost, Reached) whose dates fall in the selected months are emphasized. Lessons Finished without a trustworthy date shows as “date unknown” and is not month-highlighted
   - Filters: year (dynamic options), branch, months (cluster mode: All / YTD / Q1–Q4 / custom), and a searchable combined **cluster or evangelism group** selector in month mode (shows **Cluster** vs **Group** badges); group list respects the selected branch server-side where applicable
 - **`TallyReport`**: Weekly unified tally
   - Combines evangelism weekly reports with cluster weekly reports
   - Week format: `YYYY W#`
   - Gathering type badges
+  - Clicking a members or visitors cell opens `TallyDrilldownModal`; a linked name opens that person’s profile overlay
 - **`BibleSharersCoverage`**: Bible Sharers people directory plus cluster coverage
   - Toolbar: search, branch filter (locked to assignment like Groups), status filter (All / Assigned / Unassigned / Roster only / Grant only), Table / Cards
   - Summary cards: unique Bible Sharers, assigned, unassigned, clusters uncovered

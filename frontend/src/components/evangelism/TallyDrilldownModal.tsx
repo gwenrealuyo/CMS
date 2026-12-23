@@ -4,6 +4,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Modal from "@/src/components/ui/Modal";
 import Button from "@/src/components/ui/Button";
 import ErrorMessage from "@/src/components/ui/ErrorMessage";
+import TallyPersonProfileOverlay, {
+  TallyPersonName,
+  useTallyPersonProfile,
+} from "@/src/components/tally/TallyPersonProfileOverlay";
 import { PaginatedResponse } from "@/src/lib/api";
 import { formatLocaleDate } from "@/src/lib/date";
 import { formatPersonName } from "@/src/lib/name";
@@ -49,6 +53,14 @@ export default function TallyDrilldownModal({
   const [hasNext, setHasNext] = useState(false);
   const [hasPrevious, setHasPrevious] = useState(false);
   const requestSeqRef = useRef(0);
+  const {
+    openPersonProfile,
+    closeProfile,
+    profileError,
+    profileOpen,
+    profilePerson,
+    profileLoading,
+  } = useTallyPersonProfile(isOpen);
 
   const getEventDateLabel = (metric: EvangelismTallyDrilldownRow["metric"]) => {
     switch (metric) {
@@ -166,6 +178,7 @@ export default function TallyDrilldownModal({
   }, [isOpen, requestKey, loadPage]);
 
   return (
+    <>
     <Modal
       isOpen={isOpen}
       onClose={onClose}
@@ -174,6 +187,7 @@ export default function TallyDrilldownModal({
     >
       <div className="flex min-h-0 flex-1 flex-col gap-3">
         {error && <ErrorMessage message={error} />}
+        {profileError && <ErrorMessage message={profileError} />}
         {loading ? (
           <div className="py-8 text-center text-sm text-gray-500">
             Loading records...
@@ -197,9 +211,13 @@ export default function TallyDrilldownModal({
                     className="rounded-md border border-gray-200 p-3"
                   >
                     <div className="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:items-start sm:justify-between sm:gap-2">
-                      <p className="min-w-0 break-words text-sm font-medium text-gray-900">
-                        {buildDisplayName(row)}
-                      </p>
+                      <TallyPersonName
+                        name={buildDisplayName(row)}
+                        personId={row.person_id}
+                        onOpen={(personId) => {
+                          void openPersonProfile(personId);
+                        }}
+                      />
                       <span className="chip-gray-sm w-fit shrink-0 text-[11px] uppercase tracking-wide">
                         {row.member_id?.trim() || "No Member ID"}
                       </span>
@@ -363,5 +381,15 @@ export default function TallyDrilldownModal({
         )}
       </div>
     </Modal>
+    <TallyPersonProfileOverlay
+      isOpen={profileOpen}
+      person={profilePerson}
+      loading={profileLoading}
+      onClose={closeProfile}
+      onViewPerson={(personId) => {
+        void openPersonProfile(personId);
+      }}
+    />
+    </>
   );
 }

@@ -4,6 +4,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Modal from "@/src/components/ui/Modal";
 import Button from "@/src/components/ui/Button";
 import ErrorMessage from "@/src/components/ui/ErrorMessage";
+import TallyPersonProfileOverlay, {
+  TallyPersonName,
+  useTallyPersonProfile,
+} from "@/src/components/tally/TallyPersonProfileOverlay";
 import { PaginatedResponse } from "@/src/lib/api";
 import { formatLocaleDate } from "@/src/lib/date";
 import { formatPersonName } from "@/src/lib/name";
@@ -63,6 +67,14 @@ export default function ClusterStatusTallyDrilldownModal({
   const [hasNext, setHasNext] = useState(false);
   const [hasPrevious, setHasPrevious] = useState(false);
   const requestSeqRef = useRef(0);
+  const {
+    openPersonProfile,
+    closeProfile,
+    profileError,
+    profileOpen,
+    profilePerson,
+    profileLoading,
+  } = useTallyPersonProfile(isOpen);
 
   const loadPage = useCallback(
     async (targetPage: number) => {
@@ -102,6 +114,7 @@ export default function ClusterStatusTallyDrilldownModal({
   }, [isOpen, requestKey, loadPage]);
 
   return (
+    <>
     <Modal
       isOpen={isOpen}
       onClose={onClose}
@@ -110,6 +123,7 @@ export default function ClusterStatusTallyDrilldownModal({
     >
       <div className="flex min-h-0 flex-1 flex-col gap-3">
         {error && <ErrorMessage message={error} />}
+        {profileError && <ErrorMessage message={profileError} />}
         {loading ? (
           <div className="py-8 text-center text-sm text-gray-500">
             Loading records...
@@ -143,9 +157,13 @@ export default function ClusterStatusTallyDrilldownModal({
                     key={row.id}
                     className="rounded-md border border-gray-200 p-3"
                   >
-                    <p className="min-w-0 break-words text-sm font-medium text-gray-900">
-                      {buildDisplayName(row)}
-                    </p>
+                    <TallyPersonName
+                      name={buildDisplayName(row)}
+                      personId={row.id}
+                      onOpen={(personId) => {
+                        void openPersonProfile(personId);
+                      }}
+                    />
                     <div className="mt-2 flex flex-wrap items-center gap-1.5 sm:gap-2">
                       {row.role && (
                         <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
@@ -203,5 +221,15 @@ export default function ClusterStatusTallyDrilldownModal({
         )}
       </div>
     </Modal>
+    <TallyPersonProfileOverlay
+      isOpen={profileOpen}
+      person={profilePerson}
+      loading={profileLoading}
+      onClose={closeProfile}
+      onViewPerson={(personId) => {
+        void openPersonProfile(personId);
+      }}
+    />
+    </>
   );
 }

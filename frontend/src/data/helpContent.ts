@@ -298,7 +298,7 @@ export const helpArticles: HelpArticle[] = [
             headers: ["Tab", "Purpose"],
             rows: [
               ["Clusters", "View and manage cluster details: members, families, 5x5 Cords, coordinator, schedule, and Cluster Care"],
-              ["Tally", "Snapshot of member statuses per cluster at the end of the selected months. Click a count to see names when you have access."],
+              ["Tally", "Snapshot of member statuses per cluster at the end of the selected months. Click a count to see names when you have access. Click a linked name to open that person’s profile overlay."],
               ["Care", "Cluster Care caseload for members who are semi-active, inactive, dormant, or fall away"],
               ["Reports", "Browse submitted weekly reports"],
               ["Compliance", "Oversight view for senior cluster coordinators and Cluster Committee"],
@@ -529,7 +529,7 @@ export const helpArticles: HelpArticle[] = [
           },
           {
             type: "paragraph",
-            text: "Tally shows Invited, Attended, Followed up (FF UP), NCC, Baptized, Received HG, Reached, and Unique HC. Followed up counts each visitor once when they have at least one completed follow-up task in the selected window. Followed up is not included in Unique HC. By cluster is the default and lists every cluster in the selected branch. By month is the year grid. Click a count to see names. Unique HC highlights the stages achieved in the selected months.",
+            text: "Tally shows Invited, Attended, Followed up (FF UP), NCC, Baptized, Received HG, Reached, and Unique HC. Followed up counts each visitor once when they have at least one completed follow-up task in the selected window. Followed up is not included in Unique HC. By cluster is the default and lists every cluster in the selected branch. By month is the year grid. Click a count to see names. Click a linked name to open that person’s profile overlay. Unique HC highlights the stages achieved in the selected months.",
           },
         ],
         relatedFaqIds: ["evangelism-cancelled-gathering", "tally-followed-up"],

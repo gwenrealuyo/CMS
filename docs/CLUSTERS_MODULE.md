@@ -372,7 +372,7 @@ The page uses tabs similar to the Lessons page:
 ### Components Overview
 
 - **`ClusterContentTabs`**: Tab navigation component (similar to LessonContentTabs)
-- **Tally Tab** (`ClusterStatusTallyReport`): Year, branch (same lock/default as the Clusters page), and month picker (All / YTD / quarters / checkboxes; default **current month** for this year). Rows are clusters in the selected branch, Unassigned, and Total. Plain members and reporter-only users see counts only. Everyone else can click a count to open names plus the status transition that produced the snapshot (`from → to`, date, source), with emphasis when that change falls in the selected months. Visitors and admins are excluded from the counts; membership is the current roster.
+- **Tally Tab** (`ClusterStatusTallyReport`): Year, branch (same lock/default as the Clusters page), and month picker (All / YTD / quarters / checkboxes; default **current month** for this year). Rows are clusters in the selected branch, Unassigned, and Total. Plain members and reporter-only users see counts only. Everyone else can click a count to open names plus the status transition that produced the snapshot (`from → to`, date, source), with emphasis when that change falls in the selected months. A linked name opens that person’s profile overlay. Visitors and admins are excluded from the counts; membership is the current roster.
 - **Clusters Tab**:
   - Grid display of cluster cards showing:
     - Cluster name/code

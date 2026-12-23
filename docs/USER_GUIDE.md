@@ -106,7 +106,7 @@ Clusters are your church's small groups. Open **Clusters** in the sidebar.
 | Tab | Purpose |
 |-----|---------|
 | **Clusters** | View and manage cluster details (members, families, 5x5 Cords, coordinator, schedule, and Cluster Care) |
-| **Tally** | Snapshot of member statuses per cluster at the end of the selected months (default: this month). Click a count to see names when you have access. Plain members and reporter-only users see counts only. |
+| **Tally** | Snapshot of member statuses per cluster at the end of the selected months (default: this month). Click a count to see names when you have access. Click a linked name to open that person’s profile overlay. Plain members and reporter-only users see counts only. |
 | **Care** | Cluster Care caseload: follow up members who are semi-active, inactive, dormant, or fall away (coordinators, pastors, admins) |
 | **Reports** | Browse submitted weekly reports |
 | **Compliance** | Oversight view for senior cluster coordinators and Cluster Committee |
@@ -169,7 +169,7 @@ Open **Evangelism** for Bible study groups, visitor follow-up, and conversion tr
 | **My visitors** | Follow up invited/attending visitors with tasks until they enroll in Lessons (Needs attention after 14 quiet days). Members land here by default. Coordinators can switch Scope to Mine, My groups / clusters, or Branch. |
 | **Prospects** | Invited visitors until they attend (senior coordinators and above) |
 | **Each 1 Reach 1** | Annual conversion goals by cluster |
-| **Tally** | People tally (Invited, Attended, Followed up / FF UP, NCC, Baptized, Received HG, Reached, Unique HC). **By cluster** (default) lists every cluster in the selected branch for All year, YTD, a quarter, or chosen months. **By month** is the year grid. A person who hits several stages in the window counts in each of those columns, and once under Unique HC. Followed up counts a visitor once when they have at least one completed follow-up task in the window, and is not included in Unique HC. Click a count to see names; Unique HC highlights the stages achieved in the selected months. |
+| **Tally** | People tally (Invited, Attended, Followed up / FF UP, NCC, Baptized, Received HG, Reached, Unique HC). **By cluster** (default) lists every cluster in the selected branch for All year, YTD, a quarter, or chosen months. **By month** is the year grid. A person who hits several stages in the window counts in each of those columns, and once under Unique HC. Followed up counts a visitor once when they have at least one completed follow-up task in the window, and is not included in Unique HC. Click a count to see names; click a linked name to open that person’s profile overlay. Unique HC highlights the stages achieved in the selected months. |
 | **Reports** | Evangelism reports |
 | **Compliance** | Oversight of report submission |
 | **Bible Sharers** | Who the Bible Sharers are (groups, roster vs assigned) and which clusters still need a facilitator |

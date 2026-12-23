@@ -166,10 +166,10 @@ Open **Evangelism** for Bible study groups, visitor follow-up, and conversion tr
 | Tab | Purpose |
 |-----|---------|
 | **Groups** | Bible study / evangelism groups (leaders, members, cluster link) |
-| **My visitors** | Inviter caseload: follow up invited/attending visitors with tasks until they enroll in Lessons (Needs attention after 14 quiet days). Members land here by default. |
+| **My visitors** | Follow up invited/attending visitors with tasks until they enroll in Lessons (Needs attention after 14 quiet days). Members land here by default. Coordinators can switch Scope to Mine, My groups / clusters, or Branch. |
 | **Prospects** | Invited visitors until they attend (senior coordinators and above) |
 | **Each 1 Reach 1** | Annual conversion goals by cluster |
-| **Tally** | People tally (Invited, Attended, NCC, Baptized, Received HG, Reached, Unique HC). **By cluster** (default) lists every cluster in the selected branch for All year, YTD, a quarter, or chosen months. **By month** is the year grid. A person who hits several stages in the window counts in each of those columns, and once under Unique HC. Click a count to see names; Unique HC highlights the stages achieved in the selected months. |
+| **Tally** | People tally (Invited, Attended, Followed up / FF UP, NCC, Baptized, Received HG, Reached, Unique HC). **By cluster** (default) lists every cluster in the selected branch for All year, YTD, a quarter, or chosen months. **By month** is the year grid. A person who hits several stages in the window counts in each of those columns, and once under Unique HC. Followed up counts a visitor once when they have at least one completed follow-up task in the window, and is not included in Unique HC. Click a count to see names; Unique HC highlights the stages achieved in the selected months. |
 | **Reports** | Evangelism reports |
 | **Compliance** | Oversight of report submission |
 | **Bible Sharers** | Who the Bible Sharers are (groups, roster vs assigned) and which clusters still need a facilitator |
@@ -177,7 +177,7 @@ Open **Evangelism** for Bible study groups, visitor follow-up, and conversion tr
 ### Common tasks
 
 - **Create or update a group** — coordinators add leaders, members, and meeting details. Coordinators may create more than one group; new groups wait for senior coordinator, pastor, or admin approval before reports can be filed. Assigned groups can be edited immediately. Pending groups cannot receive reports, sessions, visitors, conversions, or due reminders until approved.
-- **Follow up my visitors** — open **My visitors** and add tasks (call, visit, invite to Sunday service / Bible study / fellowship / NCC, and more). Case status is automatic (Open / Ongoing from tasks). Use **Mark low priority** when someone asked for space or expressed disinterest (not a closed case). **Mark deceased** closes the case and, if they have a person profile, sets their status to Deceased. The case also closes when the visitor gets an active Lessons teacher and reopens if Lessons drops them.
+- **Follow up my visitors** — open **My visitors** and add tasks (call, visit, invite to Sunday service / Bible study / fellowship / NCC, and more). Members see their own invites and assignments. Coordinators can switch **Scope** to Mine, My groups / clusters, or Branch, and can sort by quietest, recent activity, name, recently updated, or newest opened. Case status is automatic (Open / Ongoing from tasks). The inviter, task assignee, and case assignee can complete a task. Evangelism group coordinators, cluster coordinators and assistants, and cluster seniors can also complete tasks on cases they can see. Use **Mark low priority** when someone asked for space or expressed disinterest (not a closed case), then **Resume follow-up** to return them to the active list. **Mark deceased** closes the case and, if they have a person profile, sets their status to Deceased. The case also closes when the visitor gets an active Lessons teacher and reopens if Lessons drops them.
 - **Track prospects** — invited visitors until they attend; mark **Attended** when they come.
 - **Record conversions** — water baptism and Holy Ghost reception dates update the person's profile and Journey.
 - **Submit a report** — evangelism coordinators use **Reports** or **+ → Submit Evangelism Report**. Due reminders follow the group's meeting frequency (weekly, biweekly, monthly, or never for irregular). If a cluster Bible study cancels, still file the report, check **Gathering was cancelled**, and enter a short reason.
@@ -194,7 +194,7 @@ Open **Lessons** for the seven-lesson New Converts Course and student progress.
 | Tab | Purpose |
 |-----|---------|
 | **Content** | Course lessons (read-only for most users) |
-| **Progress** | Students grouped by teacher, with not started / in progress / completed counts (teachers and coordinators) |
+| **Progress** | Students grouped by teacher, with not started / in progress / completed counts (teachers and coordinators). **Completed** means finished this year unless **Include past years** is checked. |
 | **Teachers** | Per-teacher student load, including roster teachers with no students yet (coordinators). Open a teacher to jump to their students on Progress. |
 | **Awaiting Teacher** | Visitors who do not have a lessons teacher yet (admins, pastors, and Lessons coordinators). Assigning a teacher also enrolls them in the current lessons. |
 | **Timeline** | Lesson journey timeline for students in view |
@@ -208,7 +208,7 @@ The branch filter scopes progress, enrollments, session reports, and summary sta
 ### Typical workflow for teachers / coordinators
 
 1. **Assign lessons** — Progress → select students → **Assign Lessons**.
-2. **Log a session** — Reports → record date, lesson, student, and notes. Teachers only see their assigned students, and the teacher filter defaults to themselves. You can also use **+ → Log Lesson Session**.
+2. **Log a session** — Reports → record date, lesson, student, and notes. The student list comes from active enrollments. Teachers only see their assigned students, and the teacher filter defaults to themselves. Coordinators pick enrolled students in the current view. You can also use **+ → Log Lesson Session**.
 3. **Download files** — Files has the NCC booklet and commitment form PDFs. Mark signatures from a student's progress modal.
 
 Teachers may request students for themselves; requests stay pending until a Lessons coordinator, NCC primary or support, admin, or pastor approves.
@@ -290,7 +290,7 @@ Use date filters on the overview to review giving for a period.
 |-----|----------------|
 | **Overview** | Cross-module headline KPIs |
 | **V2B** | Visitor to Brethren pipeline and conversion trends |
-| **E1R1** | The same people tally as Evangelism → Tally (By cluster / By month, including Unique HC) |
+| **E1R1** | The same people tally as Evangelism → Tally (By cluster / By month, including Followed up and Unique HC) |
 | **Engagement** | Sunday Service headcount plus cluster and evangelism attendance trends |
 | **NCC** | Lesson progress, participant status, and unassigned visitors |
 | **CYM** | Sunday School enrollment, attendance, and formation coverage |

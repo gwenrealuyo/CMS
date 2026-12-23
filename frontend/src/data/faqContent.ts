@@ -188,13 +188,13 @@ export const faqCategories: FaqCategory[] = [
         id: "lessons-tabs",
         question: "What are the Lessons tabs for?",
         answer:
-          "Lesson Content shows the course lessons (read-only for most users). Student Progress lists who is assigned which lesson and their completion status. Teachers (coordinators only) shows each teacher's student load, including roster teachers with no students yet; click a teacher to open Student Progress filtered to that teacher's students. Awaiting Teacher (admins, pastors, and Lessons coordinators) lists visitors who do not have a lessons teacher yet; assigning one also enrolls them in the current lessons. Session Reports is for one-on-one teaching sessions. Files has the downloadable NCC lessons booklet and the commitment form PDF. Members without a Lessons assignment only see Lesson Content and Files. Lessons teachers do not see the Teachers or Awaiting Teacher tabs.",
+          "Content shows the course lessons (read-only for most users). Progress lists who is assigned which lesson and their completion status. Completed means finished this year unless Include past years is checked. Teachers (coordinators only) shows each teacher's student load, including roster teachers with no students yet; click a teacher to open Progress filtered to that teacher's students. Awaiting Teacher (admins, pastors, and Lessons coordinators) lists visitors who do not have a lessons teacher yet; assigning one also enrolls them in the current lessons. Reports is for one-on-one teaching sessions. Files has the downloadable NCC lessons booklet and the commitment form PDF. Members without a Lessons assignment only see Content and Files. Lessons teachers do not see the Teachers or Awaiting Teacher tabs.",
       },
       {
         id: "assign-and-log",
         question: "How do I assign lessons and log a session?",
         answer:
-          "On Student Progress, select students and click Assign Lessons. To log a session, go to Session Reports or use + → Log Lesson Session, then record the date, lesson, student, and notes. Teachers only see their assigned students; the teacher filter defaults to themselves.",
+          "On Student Progress, select students and click Assign Lessons. To log a session, go to Session Reports or use + → Log Lesson Session, then record the date, lesson, student, and notes. The student list comes from active enrollments. Teachers only see their assigned students; the teacher filter defaults to themselves. Progress Completed means finished this year unless you check Include past years.",
       },
       {
         id: "cannot-edit-catalog",
@@ -212,7 +212,19 @@ export const faqCategories: FaqCategory[] = [
         id: "evangelism",
         question: "What can I do in Evangelism?",
         answer:
-          "Evangelism covers Bible study groups, visitor follow-up, and conversion tracking. Coordinators manage groups and prospects, record baptisms and Holy Ghost reception, and submit evangelism reports. Use + → Submit Evangelism Report when available for your role.",
+          "Evangelism covers Bible study groups, visitor follow-up, and conversion tracking. Coordinators manage groups and prospects, record baptisms and Holy Ghost reception, and submit evangelism reports. Use + → Submit Evangelism Report when available for your role. My visitors is the follow-up caseload until a visitor enrolls in Lessons.",
+      },
+      {
+        id: "my-visitors-follow-up",
+        question: "How does My visitors follow-up work?",
+        answer:
+          "Open Evangelism → My visitors. Members see their own invites and assignments. Coordinators can switch Scope to Mine, My groups / clusters, or Branch. Add tasks, then complete them as you follow up. The inviter, task assignee, and case assignee can complete a task; evangelism group coordinators, cluster coordinators and assistants, and cluster seniors can also complete tasks on cases they can see. Mark low priority pauses a case without closing it; Resume follow-up returns it to the active list. Needs attention appears after 14 quiet days.",
+      },
+      {
+        id: "tally-followed-up",
+        question: "What does Followed up (FF UP) mean on the Evangelism Tally?",
+        answer:
+          "Followed up counts each visitor once when they have at least one completed follow-up task in the selected months. Extra completed tasks for the same visitor still count as one. Followed up is not included in Unique HC.",
       },
       {
         id: "evangelism-cancelled-gathering",

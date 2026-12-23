@@ -154,12 +154,16 @@ export default function EventView({
     selectedOccurrenceDate,
   ]);
 
-  const displayTitle = occurrenceDisplayTitle(event, selectedOccurrence);
+  const occurrenceCopy =
+    selectedOccurrence && "title" in selectedOccurrence
+      ? selectedOccurrence
+      : null;
+  const displayTitle = occurrenceDisplayTitle(event, occurrenceCopy);
   const displayDescription = occurrenceDisplayDescription(
     event,
-    selectedOccurrence
+    occurrenceCopy
   );
-  const displayLocation = occurrenceDisplayLocation(event, selectedOccurrence);
+  const displayLocation = occurrenceDisplayLocation(event, occurrenceCopy);
 
   const locationDisplay = useMemo(() => {
     const location = displayLocation.trim();

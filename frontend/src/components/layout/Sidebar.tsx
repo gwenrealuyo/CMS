@@ -411,12 +411,12 @@ export default function Sidebar() {
       >
         {isCompact ? (
           <Link
-            href="/faq"
-            title="FAQs"
-            aria-label="Frequently asked questions"
+            href="/help"
+            title="Help"
+            aria-label="Help and feature guides"
             onClick={closeMobile}
             className={`flex items-center justify-center rounded-lg p-2 min-h-[44px] transition-colors ${
-              pathname === "/faq"
+              pathname === "/help" || pathname === "/faq"
                 ? "bg-blue-50 text-blue-700"
                 : "text-gray-500 hover:bg-gray-50 hover:text-primary"
             }`}
@@ -425,10 +425,10 @@ export default function Sidebar() {
           </Link>
         ) : (
           <Link
-            href="/faq"
+            href="/help"
             onClick={closeMobile}
             className={`block rounded-lg p-3 transition-colors ${
-              pathname === "/faq"
+              pathname === "/help" || pathname === "/faq"
                 ? "bg-blue-50 text-blue-700"
                 : "bg-primary/10 text-primary hover:bg-primary/15"
             }`}
@@ -438,7 +438,7 @@ export default function Sidebar() {
               <div>
                 <h3 className="text-sm font-medium">Need help?</h3>
                 <p className="mt-0.5 text-xs opacity-90">
-                  Browse FAQs for signing in, access, and modules
+                  Guides for each module, plus FAQs
                 </p>
               </div>
             </div>

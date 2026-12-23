@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import DashboardLayout from "@/src/components/layout/DashboardLayout";
 import { usePageTitle } from "@/src/hooks/usePageTitle";
 import ProtectedRoute from "@/src/components/auth/ProtectedRoute";
@@ -25,6 +26,13 @@ function FaqPageContent() {
           </h1>
           <p className="mt-1 text-sm text-gray-500">
             Quick answers about signing in, access, people, clusters, lessons, and more.
+          </p>
+          <p className="mt-2 text-sm text-gray-500">
+            Need step-by-step instructions?{" "}
+            <Link href="/help" className="font-medium text-primary hover:underline">
+              Open Help
+            </Link>
+            .
           </p>
         </div>
 

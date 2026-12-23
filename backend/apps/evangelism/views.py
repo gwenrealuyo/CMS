@@ -2981,16 +2981,34 @@ class FollowUpTaskViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         qs = super().get_queryset()
-        # Members only see tasks for prospects they invited or are assigned
         user = self.request.user
         if user.role in ("ADMIN", "PASTOR") or user.is_senior_coordinator(
             ModuleCoordinator.ModuleType.EVANGELISM
         ):
             return qs
-        return qs.filter(
+
+        mine = (
             Q(prospect__invited_by=user)
             | Q(assigned_to=user)
             | Q(case__assigned_to=user)
+            | Q(prospect__person__inviter=user)
+        )
+        # Widest My Visitors scope the user can already use, so complete does
+        # not depend on the client sending scope=.
+        widest_scope = (
+            "branch"
+            if user.is_senior_coordinator(ModuleCoordinator.ModuleType.CLUSTER)
+            else "group"
+        )
+        accessible_cases = filter_visitor_follow_up_cases_for_user(
+            user,
+            VisitorFollowUpCase.objects.all(),
+            scope=widest_scope,
+        )
+        return qs.filter(
+            mine
+            | Q(case_id__in=accessible_cases.values("id"))
+            | Q(prospect_id__in=accessible_cases.values("prospect_id"))
         ).distinct()
 
     def perform_create(self, serializer):

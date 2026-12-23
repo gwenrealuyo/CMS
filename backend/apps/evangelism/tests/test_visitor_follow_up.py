@@ -3,7 +3,13 @@ from datetime import date, timedelta
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
-from apps.evangelism.models import FollowUpTask, Prospect, VisitorFollowUpCase
+from apps.clusters.models import Cluster
+from apps.evangelism.models import (
+    EvangelismGroup,
+    FollowUpTask,
+    Prospect,
+    VisitorFollowUpCase,
+)
 from apps.evangelism.visitor_follow_up import (
     OPEN_CASE_STATUSES,
     ensure_visitor_follow_up_case,
@@ -11,7 +17,7 @@ from apps.evangelism.visitor_follow_up import (
 )
 from apps.lessons.models import LessonStudentEnrollment
 from apps.lessons.services import ensure_lesson_enrollment, stop_remaining_lessons
-from apps.people.models import Branch, ModuleSetting, Person
+from apps.people.models import Branch, ModuleCoordinator, ModuleSetting, Person
 
 CASES_URL = "/api/evangelism/visitor-follow-up-cases/"
 TASKS_URL = "/api/evangelism/follow-up-tasks/"
@@ -959,6 +965,144 @@ class VisitorFollowUpWorkflowTests(APITestCase):
         ensure_visitor_follow_up_case(prospect)
         case.refresh_from_db()
         self.assertEqual(case.case_status, VisitorFollowUpCase.CaseStatus.CLOSED)
+
+
+class VisitorFollowUpCoordinatorCompleteTests(APITestCase):
+    def setUp(self):
+        ModuleSetting.objects.update_or_create(
+            module="EVANGELISM",
+            defaults={"is_enabled": True},
+        )
+        self.branch = Branch.objects.create(
+            name="HQ Coord VFU",
+            code="HQ-CVFU",
+            is_headquarters=True,
+            is_active=True,
+        )
+        baptism = date(2020, 1, 1)
+        self.inviter = self._member("inviter_cvfu", "Ivy", "Inviter", baptism)
+        self.other = self._member("other_cvfu", "Other", "Member", baptism)
+        self.cluster_coord = self._member("ccoord_cvfu", "Cora", "Cluster", baptism)
+        self.cluster_assistant = self._member(
+            "cassist_cvfu", "Ann", "Assistant", baptism
+        )
+        self.cluster_senior = self._member("csenior_cvfu", "Sam", "Senior", baptism)
+        self.group_coord = self._member("gcoord_cvfu", "Gus", "Group", baptism)
+
+        self.cluster = Cluster.objects.create(
+            name="Coord Cluster",
+            code="CVFU-A",
+            branch=self.branch,
+            coordinator=self.cluster_coord,
+            is_active=True,
+        )
+        self.other_cluster = Cluster.objects.create(
+            name="Other Cluster",
+            code="CVFU-B",
+            branch=self.branch,
+            is_active=True,
+        )
+        ModuleCoordinator.objects.create(
+            person=self.cluster_assistant,
+            module=ModuleCoordinator.ModuleType.CLUSTER,
+            level=ModuleCoordinator.CoordinatorLevel.ASSISTANT_COORDINATOR,
+            resource_id=self.cluster.id,
+            resource_type="Cluster",
+        )
+        ModuleCoordinator.objects.create(
+            person=self.cluster_senior,
+            module=ModuleCoordinator.ModuleType.CLUSTER,
+            level=ModuleCoordinator.CoordinatorLevel.SENIOR_COORDINATOR,
+        )
+        self.group = EvangelismGroup.objects.create(
+            name="Coord Group",
+            coordinator=self.group_coord,
+            cluster=self.cluster,
+            branch=self.branch,
+            approval_status=EvangelismGroup.ApprovalStatus.APPROVED,
+            is_active=True,
+        )
+        ModuleCoordinator.objects.create(
+            person=self.group_coord,
+            module=ModuleCoordinator.ModuleType.EVANGELISM,
+            level=ModuleCoordinator.CoordinatorLevel.COORDINATOR,
+            resource_id=self.group.id,
+            resource_type="EvangelismGroup",
+        )
+
+    def _member(self, username, first_name, last_name, baptism):
+        return Person.objects.create_user(
+            username=username,
+            password="pass12345",
+            first_name=first_name,
+            last_name=last_name,
+            role="MEMBER",
+            status="ACTIVE",
+            water_baptism_date=baptism,
+            branch=self.branch,
+        )
+
+    def _prospect_with_task(self, **kwargs):
+        defaults = dict(
+            first_name="Pat",
+            last_name="Prospect",
+            invited_by=self.inviter,
+            pipeline_stage=Prospect.PipelineStage.INVITED,
+            date_first_invited=church_today_safe(),
+            last_activity_date=church_today_safe(),
+        )
+        defaults.update(kwargs)
+        prospect = Prospect.objects.create(**defaults)
+        case = ensure_visitor_follow_up_case(prospect)
+        task = FollowUpTask.objects.create(
+            prospect=prospect,
+            case=case,
+            assigned_to=self.inviter,
+            task_type=FollowUpTask.TaskType.PHONE_CALL,
+            due_date=church_today_safe() + timedelta(days=1),
+            status=FollowUpTask.Status.PENDING,
+            created_by=self.inviter,
+        )
+        return prospect, case, task
+
+    def _complete_as(self, user, task):
+        self.client.force_authenticate(user)
+        return self.client.post(f"{TASKS_URL}{task.id}/complete/")
+
+    def test_cluster_coordinator_can_complete_cluster_visitor_task(self):
+        _, _, task = self._prospect_with_task(inviter_cluster=self.cluster)
+        done = self._complete_as(self.cluster_coord, task)
+        self.assertEqual(done.status_code, 200, done.data)
+        self.assertEqual(done.data["status"], "COMPLETED")
+        self.assertEqual(done.data["completed_by"]["id"], self.cluster_coord.id)
+
+    def test_cluster_coordinator_cannot_complete_other_cluster_task(self):
+        _, _, task = self._prospect_with_task(inviter_cluster=self.other_cluster)
+        denied = self._complete_as(self.cluster_coord, task)
+        self.assertEqual(denied.status_code, 404, denied.data)
+
+    def test_cluster_assistant_can_complete_assigned_cluster_task(self):
+        _, _, task = self._prospect_with_task(inviter_cluster=self.cluster)
+        done = self._complete_as(self.cluster_assistant, task)
+        self.assertEqual(done.status_code, 200, done.data)
+        self.assertEqual(done.data["status"], "COMPLETED")
+
+    def test_cluster_senior_can_complete_branch_visitor_task(self):
+        _, _, task = self._prospect_with_task(inviter_cluster=self.other_cluster)
+        done = self._complete_as(self.cluster_senior, task)
+        self.assertEqual(done.status_code, 200, done.data)
+        self.assertEqual(done.data["status"], "COMPLETED")
+
+    def test_evangelism_group_coordinator_can_complete_group_visitor_task(self):
+        _, _, task = self._prospect_with_task(evangelism_group=self.group)
+        done = self._complete_as(self.group_coord, task)
+        self.assertEqual(done.status_code, 200, done.data)
+        self.assertEqual(done.data["status"], "COMPLETED")
+
+    def test_unrelated_member_cannot_complete_task(self):
+        _, _, task = self._prospect_with_task(inviter_cluster=self.cluster)
+        denied = self._complete_as(self.other, task)
+        self.assertEqual(denied.status_code, 404, denied.data)
 
 
 def church_today_safe():

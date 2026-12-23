@@ -160,7 +160,7 @@ Key features include:
 - Closes with `DROPPED_OFF` on prospect drop-off; reopens on recover if still not enrolled
 - Closes with `DECEASED` via My visitors `mark_deceased/` (also sets linked `Person.status=DECEASED`) or when person status is set to DECEASED elsewhere; deceased cases do not reopen
 - **Needs attention**: ≥ 14 days since effective last activity (`last_activity_date` or `date_first_invited`), excluding low-priority cases. Cluster / evangelism weekly reports and Sunday Bible Study visitor rows bump `last_activity_date` when the prospect is invited or the linked person attends
-- UI: Evangelism → **My visitors** (`?tab=my-visitors`). Primary work is **follow-up tasks**; **Mark low priority** / **Resume** for soft pause; **Mark deceased** for death only. Members see their own invites/assignments; coordinators may use group/branch scope. Prospects tab remains senior/pastor/admin directory. Respects the page header branch filter (`branch=`). Sort options: quietest / most recent activity (`order=quietest|recent`, active then low priority), name, recently updated, newest opened. Quietest/recent open caseload shows a Low priority section divider
+- UI: Evangelism → **My visitors** (`?tab=my-visitors`). Primary work is **follow-up tasks**; **Mark low priority** / **Resume** for soft pause; **Mark deceased** for death only. Members see their own invites/assignments; coordinators may use group/branch scope and may complete follow-up tasks on cases they can see. Prospects tab remains senior/pastor/admin directory. Respects the page header branch filter (`branch=`). Sort options: quietest / most recent activity (`order=quietest|recent`, active then low priority), name, recently updated, newest opened. Quietest/recent open caseload shows a Low priority section divider
 - API: `/api/evangelism/visitor-follow-up-cases/` (list/retrieve + `summary/` + `mark_low_priority/` + `resume/` + `mark_deceased/`). Optional `branch` uses the same prospect branch matching as Prospects. Case fields are largely read-only; status is synced from tasks
 - Backfill: `python manage.py backfill_visitor_follow_up_cases`
 
@@ -415,7 +415,7 @@ All routes live under `/api/evangelism/` (namespaced in `core.urls`):
   - `PUT /{id}/` – Update a task (full update)
   - `PATCH /{id}/` – Partial update
   - `DELETE /{id}/` – Delete a task
-  - `POST /{id}/complete/` – Mark task as completed (optional body: `completed_date`, `completed_by_id`, `remarks`/`notes`; defaults to today and requesting user; remarks append to task notes)
+  - `POST /{id}/complete/` – Mark task as completed (optional body: `completed_date`, `completed_by_id`, `remarks`/`notes`; defaults to today and requesting user; remarks append to task notes). Inviter, task assignee, and case assignee may complete; coordinators who can see the My Visitors case (evangelism group coordinators, cluster coordinators/assistants, and cluster seniors) may also complete its follow-up tasks.
   - `GET /overdue/` – List overdue tasks
 
 ### Drop-offs

@@ -39,7 +39,6 @@ import {
 import { useVisitorsAwaitingTeacher } from "@/src/hooks/useVisitorsAwaitingTeacher";
 import { formatPersonName } from "@/src/lib/name";
 import { formatDisplayDate, getChurchCalendarYear } from "@/src/lib/date";
-import { isSelectablePerson } from "@/src/lib/peopleSelectors";
 import { useAuth } from "@/src/contexts/AuthContext";
 import { canHardDelete } from "@/src/lib/canHardDelete";
 import { useModuleSettings } from "@/src/hooks/useModuleSettings";
@@ -57,7 +56,7 @@ import {
   escapeCsvValue,
   SessionFilterValues,
   enrollmentByStudentId,
-  studentsAssignedToTeacher,
+  studentsFromActiveEnrollments,
   TeacherProgressGroup,
 } from "@/src/lib/lessonsUtils";
 import {
@@ -614,25 +613,16 @@ export default function LessonsPageContainer() {
   }, [defaultSessionTeacherId, teacherChoices, user]);
 
   const studentChoices = useMemo(() => {
-    const source = defaultSessionTeacherId
-      ? studentsAssignedToTeacher(enrollments, defaultSessionTeacherId)
-      : [...peopleInBranchScope].filter(isSelectablePerson);
+    const source = studentsFromActiveEnrollments(
+      enrollments,
+      defaultSessionTeacherId || null,
+    );
     return [...source].sort((first, second) =>
       formatPersonName(first).localeCompare(formatPersonName(second)),
     );
-  }, [defaultSessionTeacherId, enrollments, peopleInBranchScope]);
+  }, [defaultSessionTeacherId, enrollments]);
 
-  const sessionFormPeople = useMemo(() => {
-    if (!defaultSessionTeacherId) {
-      return peopleInBranchScope;
-    }
-    const allowedIds = new Set(
-      studentChoices.map((student) => String(student.id)),
-    );
-    return peopleInBranchScope.filter((person) =>
-      allowedIds.has(String(person.id)),
-    );
-  }, [defaultSessionTeacherId, peopleInBranchScope, studentChoices]);
+  const sessionFormPeople = studentChoices;
 
   // Get active latest lessons for grouping
   const activeLatestLessons = useMemo(() => {
@@ -715,6 +705,14 @@ export default function LessonsPageContainer() {
     }
     return all;
   }, [branchApiParams, defaultSessionTeacherId]);
+
+  const fetchVisibleEnrollments = useCallback(async () => {
+    if (defaultSessionTeacherId) {
+      return fetchTeacherScopedEnrollments();
+    }
+    const response = await lessonsApi.listEnrollmentsAll(branchApiParams ?? {});
+    return response.data;
+  }, [branchApiParams, defaultSessionTeacherId, fetchTeacherScopedEnrollments]);
 
   const enrollmentByStudent = useMemo(
     () => enrollmentByStudentId(enrollments),
@@ -953,12 +951,8 @@ export default function LessonsPageContainer() {
       setEnrollments([]);
       return;
     }
-    if (!defaultSessionTeacherId) {
-      setEnrollments([]);
-      return;
-    }
     let cancelled = false;
-    fetchTeacherScopedEnrollments()
+    fetchVisibleEnrollments()
       .then((rows) => {
         if (!cancelled) {
           setEnrollments(rows);
@@ -977,7 +971,7 @@ export default function LessonsPageContainer() {
     selectedBranchId,
     showStudentWorkflowTabs,
     defaultSessionTeacherId,
-    fetchTeacherScopedEnrollments,
+    fetchVisibleEnrollments,
   ]);
 
   const fetchLessons = async () => {
@@ -1894,9 +1888,8 @@ export default function LessonsPageContainer() {
       }
 
       const student =
-        peopleInBranchScope.find(
-          (person) => Number(person.id) === Number(payload.student_id),
-        ) ?? editingSessionReport?.student;
+        enrollmentByStudent.get(Number(payload.student_id))?.student ??
+        editingSessionReport?.student;
       const studentName = formatPersonName(student);
       closeSessionModal();
       resetProgressBrowseState();

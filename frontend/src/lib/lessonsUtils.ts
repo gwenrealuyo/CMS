@@ -78,19 +78,20 @@ export const createDefaultSessionFilters = (
   };
 };
 
-/** Active enrollment students assigned to a specific lessons teacher. */
-export function studentsAssignedToTeacher(
+/** Active enrollment students, optionally limited to one lessons teacher. */
+export function studentsFromActiveEnrollments(
   enrollments: LessonStudentEnrollment[],
-  teacherId: string | number,
-): LessonPersonLike[] {
-  const teacherKey = String(teacherId);
+  teacherId?: string | number | null,
+): LessonPersonSummary[] {
+  const teacherKey =
+    teacherId != null && String(teacherId) !== "" ? String(teacherId) : null;
   const seen = new Set<string>();
-  const students: LessonPersonLike[] = [];
+  const students: LessonPersonSummary[] = [];
   for (const enrollment of enrollments) {
     if (!enrollment.is_active || !enrollment.student?.id) {
       continue;
     }
-    if (String(enrollment.teacher?.id) !== teacherKey) {
+    if (teacherKey && String(enrollment.teacher?.id) !== teacherKey) {
       continue;
     }
     const id = String(enrollment.student.id);

@@ -9,7 +9,6 @@ import {
   type ComponentType,
   type KeyboardEvent,
 } from "react";
-import { useRouter } from "next/navigation";
 import {
   MagnifyingGlassIcon,
   UserIcon,
@@ -117,7 +116,6 @@ export default function GlobalSearch({
   onClose,
   autoFocus = false,
 }: GlobalSearchProps) {
-  const router = useRouter();
   const [query, setQuery] = useState("");
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
@@ -177,9 +175,10 @@ export default function GlobalSearch({
       setDropdownOpen(false);
       setQuery("");
       onClose?.();
-      router.push(result.href);
+      // Soft client navigation can stall on heavy pages such as Lessons.
+      window.location.assign(result.href);
     },
-    [onClose, router],
+    [onClose],
   );
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {

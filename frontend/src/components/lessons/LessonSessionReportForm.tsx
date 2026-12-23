@@ -4,11 +4,11 @@ import ErrorMessage from "@/src/components/ui/ErrorMessage";
 import ScalableSelect from "@/src/components/ui/ScalableSelect";
 import {
   Lesson,
+  LessonPersonSummary,
   LessonStudentEnrollment,
   LessonSessionReport,
   LessonSessionReportInput,
 } from "@/src/types/lesson";
-import { Person } from "@/src/types/person";
 import { formatPersonName } from "@/src/lib/name";
 import { LessonPersonLike } from "@/src/lib/lessonsUtils";
 import { isSelectablePerson } from "@/src/lib/peopleSelectors";
@@ -35,7 +35,7 @@ export interface LessonSessionReportFormProps {
     options?: { markCommitmentSigned?: boolean }
   ) => void;
   onCancel: () => void;
-  people: Person[];
+  people: LessonPersonSummary[];
   teacherChoices?: LessonPersonLike[];
   lessons: Lesson[];
   defaultLessonId?: number | string | null;
@@ -76,7 +76,7 @@ function toLocalDateValue(value?: string | null): string {
 
 const NO_TEACHER_ASSIGNED_LABEL = "No teacher assigned";
 
-function StudentOptionBadges({ person }: { person: Person }) {
+function StudentOptionBadges({ person }: { person: LessonPersonSummary }) {
   const clusterCodes = person.cluster_codes?.filter(Boolean) ?? [];
   const hasCluster = clusterCodes.length > 0;
 
@@ -336,7 +336,10 @@ export default function LessonSessionReportForm({
         .map((person) => ({
           value: person.id?.toString() ?? "",
           label: formatPersonName(person),
-          nickname: person.nickname?.trim() || null,
+          nickname:
+            "nickname" in person && typeof person.nickname === "string"
+              ? person.nickname.trim() || null
+              : null,
           firstName: person.first_name?.trim() || null,
         }))
         .filter(

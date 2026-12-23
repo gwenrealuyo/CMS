@@ -225,7 +225,7 @@ interface LessonsPageViewProps {
   lessonHardDeleteError?: string | null;
   // People data
   people: Person[];
-  sessionFormPeople?: Person[];
+  sessionFormPeople?: LessonPersonSummary[];
   teacherChoices: LessonPersonLike[];
   sessionTeacherChoices?: LessonPersonLike[];
   studentChoices: LessonPersonLike[];
@@ -1247,7 +1247,7 @@ export default function LessonsPageView({
           submitting={sessionFormSubmitting}
           onSubmit={onSessionFormSubmit}
           onCancel={onCloseSessionModal}
-          people={sessionFormPeople ?? people}
+          people={sessionFormPeople ?? []}
           teacherChoices={teacherChoices}
           lessons={lessons}
           defaultLessonId={

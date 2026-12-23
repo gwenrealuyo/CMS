@@ -483,7 +483,7 @@ export const helpArticles: HelpArticle[] = [
               "Members see their own invites and assignments. Coordinators can switch Scope to Mine, My groups / clusters, or Branch.",
               "Use the Open caseload, Needs attention, and Low priority cards to filter the list. Sort by Quietest first, Most recent activity, Name A–Z, Recently updated, or Newest opened.",
               "Add tasks such as call, visit, or invite to Sunday service, Bible study, fellowship, or NCC.",
-              "Complete or update tasks as you follow up. The inviter, task assignee, and case assignee can complete a task. Evangelism group coordinators, cluster coordinators and assistants, and cluster seniors can also complete tasks on cases they can see.",
+              "Complete or update tasks as you follow up. The inviter, task assignee, and case assignee can complete a task. Evangelism group coordinators, cluster coordinators and assistants, and cluster seniors can also complete tasks on cases they can see. After complete, the pencil on a completed task opens Edit completion to correct the date, who completed it, and notes. Reopen task in that modal returns it to the open list. Delete task removes a mistaken task, including from that modal. Open tasks also have a delete icon.",
               "Case status is automatic: Open or Ongoing from tasks.",
               "Use Mark low priority when someone asked for space or expressed disinterest. That is not a closed case. Use Resume follow-up to return them to the active list.",
               "Use Mark deceased to close the case. If they have a person profile, their status becomes Deceased.",

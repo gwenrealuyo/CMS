@@ -1,11 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowsUpDownIcon } from "@heroicons/react/24/outline";
+import {
+  ArrowsUpDownIcon,
+  PencilSquareIcon,
+  TrashIcon,
+} from "@heroicons/react/24/outline";
 import toast from "react-hot-toast";
 import LoadingSpinner from "@/src/components/ui/LoadingSpinner";
 import ErrorMessage from "@/src/components/ui/ErrorMessage";
 import Button from "@/src/components/ui/Button";
+import ConfirmationModal from "@/src/components/ui/ConfirmationModal";
 import Pagination from "@/src/components/ui/Pagination";
 import ScalableSelect from "@/src/components/ui/ScalableSelect";
 import ToolbarSearch from "@/src/components/ui/ToolbarSearch";
@@ -37,12 +42,7 @@ import type {
 
 type Scope = "mine" | "group" | "branch";
 
-type SortKey =
-  | "quietest"
-  | "recent"
-  | "name"
-  | "updated"
-  | "opened";
+type SortKey = "quietest" | "recent" | "name" | "updated" | "opened";
 
 const SORT_OPTIONS: { value: SortKey; label: string }[] = [
   { value: "quietest", label: "Quietest first" },
@@ -174,7 +174,17 @@ export default function MyVisitorsRoster({
   const [showPauseForm, setShowPauseForm] = useState(false);
   const [completeTaskTarget, setCompleteTaskTarget] =
     useState<FollowUpTask | null>(null);
+  const [editCompletionTarget, setEditCompletionTarget] =
+    useState<FollowUpTask | null>(null);
+  const [reopenTaskTarget, setReopenTaskTarget] = useState<FollowUpTask | null>(
+    null,
+  );
+  const [deleteTaskTarget, setDeleteTaskTarget] = useState<FollowUpTask | null>(
+    null,
+  );
   const [completingTask, setCompletingTask] = useState(false);
+  const [reopeningTask, setReopeningTask] = useState(false);
+  const [deletingTask, setDeletingTask] = useState(false);
   const isDesktopUp = useIsDesktopUp();
   const detailPanelRef = useRef<HTMLDivElement | null>(null);
 
@@ -279,7 +289,15 @@ export default function MyVisitorsRoster({
     } finally {
       setLoading(false);
     }
-  }, [scope, filter, sortKey, branch, debouncedSearch, currentPage, itemsPerPage]);
+  }, [
+    scope,
+    filter,
+    sortKey,
+    branch,
+    debouncedSearch,
+    currentPage,
+    itemsPerPage,
+  ]);
 
   useEffect(() => {
     void load();
@@ -358,6 +376,63 @@ export default function MyVisitorsRoster({
     }
   };
 
+  const submitEditCompletion = async (payload: CompleteFollowUpTaskPayload) => {
+    if (!editCompletionTarget) return;
+    setCompletingTask(true);
+    try {
+      await evangelismApi.updateTaskCompletion(editCompletionTarget.id, {
+        completed_date: payload.completed_date,
+        completed_by_id: payload.completed_by_id,
+        notes: payload.notes ?? "",
+      });
+      toast.success("Completion updated");
+      setEditCompletionTarget(null);
+      await load();
+    } catch (err: any) {
+      const data = err?.response?.data;
+      const msg =
+        data?.completed_date?.[0] ||
+        data?.completed_by_id?.[0] ||
+        data?.detail ||
+        "Could not update completion.";
+      toast.error(String(msg));
+    } finally {
+      setCompletingTask(false);
+    }
+  };
+
+  const confirmReopenTask = async () => {
+    if (!reopenTaskTarget) return;
+    setReopeningTask(true);
+    try {
+      await evangelismApi.reopenTask(reopenTaskTarget.id);
+      toast.success("Task reopened");
+      setReopenTaskTarget(null);
+      await load();
+    } catch (err: any) {
+      const data = err?.response?.data;
+      toast.error(String(data?.detail || "Could not reopen task."));
+    } finally {
+      setReopeningTask(false);
+    }
+  };
+
+  const confirmDeleteTask = async () => {
+    if (!deleteTaskTarget) return;
+    setDeletingTask(true);
+    try {
+      await evangelismApi.deleteFollowUpTask(deleteTaskTarget.id);
+      toast.success("Task deleted");
+      setDeleteTaskTarget(null);
+      await load();
+    } catch (err: any) {
+      const data = err?.response?.data;
+      toast.error(String(data?.detail || "Could not delete task."));
+    } finally {
+      setDeletingTask(false);
+    }
+  };
+
   const caseActionParams = useMemo(() => {
     const params: Record<string, string | number | boolean> = { scope };
     if (branch !== "") params.branch = branch;
@@ -432,14 +507,12 @@ export default function MyVisitorsRoster({
   const openTasks = useMemo(
     () =>
       (selected?.tasks || []).filter(
-        (task) =>
-          task.status === "PENDING" || task.status === "IN_PROGRESS",
+        (task) => task.status === "PENDING" || task.status === "IN_PROGRESS",
       ),
     [selected?.tasks],
   );
   const completedTasks = useMemo(
-    () =>
-      (selected?.tasks || []).filter((task) => task.status === "COMPLETED"),
+    () => (selected?.tasks || []).filter((task) => task.status === "COMPLETED"),
     [selected?.tasks],
   );
 
@@ -716,7 +789,7 @@ export default function MyVisitorsRoster({
                           : "No activity date"}
                         {selected.assigned_to ? (
                           <>
-                            {" · Owner "}
+                            {" · Inviter "}
                             <span className="font-medium text-slate-900">
                               {(selected.assigned_to as any).full_name ||
                                 [
@@ -829,12 +902,25 @@ export default function MyVisitorsRoster({
                                       </div>
                                     ) : null}
                                   </div>
-                                  <Button
-                                    variant="secondary"
-                                    onClick={() => setCompleteTaskTarget(task)}
-                                  >
-                                    Complete
-                                  </Button>
+                                  <div className="flex shrink-0 items-center gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => setDeleteTaskTarget(task)}
+                                      aria-label="Delete task"
+                                      title="Delete task"
+                                      className="flex h-9 w-9 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-red-50 hover:text-red-700"
+                                    >
+                                      <TrashIcon className="h-4 w-4" />
+                                    </button>
+                                    <Button
+                                      variant="secondary"
+                                      onClick={() =>
+                                        setCompleteTaskTarget(task)
+                                      }
+                                    >
+                                      Complete
+                                    </Button>
+                                  </div>
                                 </li>
                               );
                             })}
@@ -859,43 +945,69 @@ export default function MyVisitorsRoster({
                             return (
                               <li
                                 key={task.id}
-                                className="rounded-lg border border-emerald-100 bg-emerald-50/30 px-3 py-2.5 text-sm"
+                                className="flex items-start justify-between gap-3 rounded-lg border border-emerald-100 bg-emerald-50/30 px-3 py-2.5 text-sm"
                               >
-                                <div className="font-medium text-slate-800">
-                                  {task.task_type === "OTHER" &&
-                                  task.custom_label
-                                    ? task.custom_label
-                                    : task.task_type_display || task.task_type}
-                                </div>
-                                <div className="text-xs text-slate-500">
-                                  Due{" "}
-                                  <span
-                                    className={
-                                      pastDue
-                                        ? "font-medium text-red-600"
-                                        : undefined
-                                    }
-                                  >
-                                    {task.due_date}
-                                  </span>
-                                  {task.completed_date
-                                    ? ` · Done ${formatLongDisplayDate(task.completed_date) ?? task.completed_date}`
-                                    : ` · ${task.status_display || task.status}`}
-                                  {task.completed_by
-                                    ? ` · ${(task.completed_by as { full_name?: string }).full_name ||
-                                        [
-                                          (task.completed_by as { first_name?: string }).first_name,
-                                          (task.completed_by as { last_name?: string }).last_name,
-                                        ]
-                                          .filter(Boolean)
-                                          .join(" ")}`
-                                    : ""}
-                                </div>
-                                {task.notes ? (
-                                  <div className="mt-1 whitespace-pre-wrap text-slate-600">
-                                    {task.notes}
+                                <div className="min-w-0">
+                                  <div className="font-medium text-slate-800">
+                                    {task.task_type === "OTHER" &&
+                                    task.custom_label
+                                      ? task.custom_label
+                                      : task.task_type_display ||
+                                        task.task_type}
                                   </div>
-                                ) : null}
+                                  <div className="text-xs text-slate-500">
+                                    Due{" "}
+                                    <span
+                                      className={
+                                        pastDue
+                                          ? "font-medium text-red-600"
+                                          : undefined
+                                      }
+                                    >
+                                      {task.due_date}
+                                    </span>
+                                    {task.completed_date
+                                      ? ` · Done ${formatLongDisplayDate(task.completed_date) ?? task.completed_date}`
+                                      : ` · ${task.status_display || task.status}`}
+                                    {task.completed_by
+                                      ? ` · ${
+                                          (
+                                            task.completed_by as {
+                                              full_name?: string;
+                                            }
+                                          ).full_name ||
+                                          [
+                                            (
+                                              task.completed_by as {
+                                                first_name?: string;
+                                              }
+                                            ).first_name,
+                                            (
+                                              task.completed_by as {
+                                                last_name?: string;
+                                              }
+                                            ).last_name,
+                                          ]
+                                            .filter(Boolean)
+                                            .join(" ")
+                                        }`
+                                      : ""}
+                                  </div>
+                                  {task.notes ? (
+                                    <div className="mt-1 whitespace-pre-wrap text-slate-600">
+                                      {task.notes}
+                                    </div>
+                                  ) : null}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditCompletionTarget(task)}
+                                  aria-label="Edit completion"
+                                  title="Edit completion"
+                                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-emerald-800 transition-colors hover:bg-emerald-100"
+                                >
+                                  <PencilSquareIcon className="h-4 w-4" />
+                                </button>
                               </li>
                             );
                           })}
@@ -1108,6 +1220,52 @@ export default function MyVisitorsRoster({
           if (!completingTask) setCompleteTaskTarget(null);
         }}
         onConfirm={submitCompleteTask}
+      />
+      <CompleteFollowUpTaskModal
+        open={Boolean(editCompletionTarget)}
+        task={editCompletionTarget}
+        caseRow={selected}
+        visitorLabel={selected ? prospectLabel(selected) : ""}
+        saving={completingTask}
+        mode="edit"
+        onClose={() => {
+          if (!completingTask) setEditCompletionTarget(null);
+        }}
+        onConfirm={submitEditCompletion}
+        onReopen={() => {
+          if (!editCompletionTarget || completingTask) return;
+          setReopenTaskTarget(editCompletionTarget);
+          setEditCompletionTarget(null);
+        }}
+        onDelete={() => {
+          if (!editCompletionTarget || completingTask) return;
+          setDeleteTaskTarget(editCompletionTarget);
+          setEditCompletionTarget(null);
+        }}
+      />
+      <ConfirmationModal
+        isOpen={Boolean(deleteTaskTarget)}
+        onClose={() => {
+          if (!deletingTask) setDeleteTaskTarget(null);
+        }}
+        onConfirm={() => void confirmDeleteTask()}
+        title="Delete follow-up task"
+        message="This removes the task from the visitor. Completed tasks also drop out of Followed up counts."
+        confirmText="Delete"
+        variant="danger"
+        loading={deletingTask}
+      />
+      <ConfirmationModal
+        isOpen={Boolean(reopenTaskTarget)}
+        onClose={() => {
+          if (!reopeningTask) setReopenTaskTarget(null);
+        }}
+        onConfirm={() => void confirmReopenTask()}
+        title="Reopen follow-up task"
+        message="This returns the task to the open list and clears the completed date and person."
+        confirmText="Reopen"
+        variant="warning"
+        loading={reopeningTask}
       />
     </div>
   );

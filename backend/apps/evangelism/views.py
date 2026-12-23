@@ -3015,52 +3015,85 @@ class FollowUpTaskViewSet(viewsets.ModelViewSet):
         created_by = serializer.validated_data.get("created_by") or self.request.user
         serializer.save(created_by=created_by)
 
+    def perform_destroy(self, instance):
+        from .visitor_follow_up import sync_visitor_case_status_from_tasks
+
+        prospect = instance.prospect
+        instance.delete()
+        sync_visitor_case_status_from_tasks(
+            prospect, updated_by=self.request.user
+        )
+
+    def _parse_completed_date(self, request, *, required=False):
+        today = church_today()
+        raw_date = request.data.get("completed_date")
+        if raw_date in (None, ""):
+            if required:
+                return None, Response(
+                    {"completed_date": ["This field is required."]},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            return today, None
+        if isinstance(raw_date, date):
+            completed_date = raw_date
+        else:
+            try:
+                completed_date = datetime.strptime(
+                    str(raw_date)[:10], "%Y-%m-%d"
+                ).date()
+            except (TypeError, ValueError):
+                return None, Response(
+                    {"completed_date": ["Enter a valid date (YYYY-MM-DD)."]},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+        if completed_date > today:
+            return None, Response(
+                {"completed_date": ["Completed date cannot be in the future."]},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return completed_date, None
+
+    def _parse_completer(self, request, *, required=False):
+        raw_completer = request.data.get("completed_by_id")
+        if raw_completer in (None, ""):
+            if required:
+                return None, Response(
+                    {"completed_by_id": ["This field is required."]},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            return request.user, None
+        try:
+            completer_id = int(raw_completer)
+        except (TypeError, ValueError):
+            return None, Response(
+                {"completed_by_id": ["Invalid person id."]},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        completer = Person.objects.filter(pk=completer_id).first()
+        if completer is None:
+            return None, Response(
+                {"completed_by_id": ["Person not found."]},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return completer, None
+
     @action(detail=True, methods=["post"])
     def complete(self, request, pk=None):
         """Mark task as completed with optional date, completer, and remarks."""
         from .visitor_follow_up import sync_visitor_case_status_from_tasks
 
         task = self.get_object()
-        today = church_today()
-
-        raw_date = request.data.get("completed_date")
-        if raw_date in (None, ""):
-            completed_date = today
-        else:
-            if isinstance(raw_date, date):
-                completed_date = raw_date
-            else:
-                try:
-                    completed_date = datetime.strptime(
-                        str(raw_date)[:10], "%Y-%m-%d"
-                    ).date()
-                except (TypeError, ValueError):
-                    return Response(
-                        {"completed_date": ["Enter a valid date (YYYY-MM-DD)."]},
-                        status=status.HTTP_400_BAD_REQUEST,
-                    )
-            if completed_date > today:
-                return Response(
-                    {"completed_date": ["Completed date cannot be in the future."]},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-
-        completer = request.user
-        raw_completer = request.data.get("completed_by_id")
-        if raw_completer not in (None, ""):
-            try:
-                completer_id = int(raw_completer)
-            except (TypeError, ValueError):
-                return Response(
-                    {"completed_by_id": ["Invalid person id."]},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-            completer = Person.objects.filter(pk=completer_id).first()
-            if completer is None:
-                return Response(
-                    {"completed_by_id": ["Person not found."]},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
+        if task.status == FollowUpTask.Status.COMPLETED:
+            return Response(
+                {"detail": "This task is already completed."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        completed_date, date_error = self._parse_completed_date(request)
+        if date_error is not None:
+            return date_error
+        completer, completer_error = self._parse_completer(request)
+        if completer_error is not None:
+            return completer_error
 
         remarks = request.data.get("remarks")
         if remarks is None:
@@ -3075,6 +3108,67 @@ class FollowUpTaskViewSet(viewsets.ModelViewSet):
         task.completed_by = completer
         task.save()
         sync_visitor_case_status_from_tasks(task.prospect, updated_by=request.user)
+
+        serializer = self.get_serializer(task)
+        return Response(serializer.data)
+
+    @action(detail=True, methods=["post"])
+    def update_completion(self, request, pk=None):
+        """Correct completed date, completer, and notes on a completed task."""
+        task = self.get_object()
+        if task.status != FollowUpTask.Status.COMPLETED:
+            return Response(
+                {"detail": "Only completed tasks can have their completion edited."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        completed_date, date_error = self._parse_completed_date(
+            request, required=True
+        )
+        if date_error is not None:
+            return date_error
+        completer, completer_error = self._parse_completer(request, required=True)
+        if completer_error is not None:
+            return completer_error
+
+        task.completed_date = completed_date
+        task.completed_by = completer
+        if "notes" in request.data:
+            task.notes = str(request.data.get("notes") or "").strip()
+        task.save()
+
+        serializer = self.get_serializer(task)
+        return Response(serializer.data)
+
+    @action(detail=True, methods=["post"])
+    def reopen(self, request, pk=None):
+        """Return a completed task to pending so follow-up can continue."""
+        from .visitor_follow_up import sync_visitor_case_status_from_tasks
+
+        task = self.get_object()
+        if task.status != FollowUpTask.Status.COMPLETED:
+            return Response(
+                {"detail": "Only completed tasks can be reopened."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        case = task.case or getattr(task.prospect, "visitor_follow_up_case", None)
+        if (
+            case is not None
+            and case.case_status == VisitorFollowUpCase.CaseStatus.CLOSED
+        ):
+            return Response(
+                {"detail": "Closed cases cannot reopen follow-up tasks."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        task.status = FollowUpTask.Status.PENDING
+        task.completed_date = None
+        task.completed_by = None
+        task.save()
+        sync_visitor_case_status_from_tasks(
+            task.prospect,
+            updated_by=request.user,
+            clear_low_priority=True,
+        )
 
         serializer = self.get_serializer(task)
         return Response(serializer.data)

@@ -414,8 +414,10 @@ All routes live under `/api/evangelism/` (namespaced in `core.urls`):
   - `GET /{id}/` – Retrieve a specific task
   - `PUT /{id}/` – Update a task (full update)
   - `PATCH /{id}/` – Partial update
-  - `DELETE /{id}/` – Delete a task
+  - `DELETE /{id}/` – Delete a task. Same people who can complete may delete. After delete, case status is re-derived from remaining open tasks.
   - `POST /{id}/complete/` – Mark task as completed (optional body: `completed_date`, `completed_by_id`, `remarks`/`notes`; defaults to today and requesting user; remarks append to task notes). Inviter, task assignee, and case assignee may complete; coordinators who can see the My Visitors case (evangelism group coordinators, cluster coordinators/assistants, and cluster seniors) may also complete its follow-up tasks.
+  - `POST /{id}/update_completion/` – Correct `completed_date`, `completed_by_id`, and `notes` on a completed task. Type, due date, and assignee stay locked. Same people who can complete may edit.
+  - `POST /{id}/reopen/` – Return a completed task to pending and clear completed date/person. Same people who can complete may reopen. Closed cases cannot reopen tasks.
   - `GET /overdue/` – List overdue tasks
 
 ### Drop-offs

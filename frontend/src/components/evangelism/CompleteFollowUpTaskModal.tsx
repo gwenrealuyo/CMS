@@ -15,6 +15,7 @@ export type CompleteFollowUpTaskPayload = {
   completed_date: string;
   completed_by_id: number | string;
   remarks?: string;
+  notes?: string;
 };
 
 type Props = {
@@ -23,8 +24,11 @@ type Props = {
   caseRow: VisitorFollowUpCase | null;
   visitorLabel: string;
   saving?: boolean;
+  mode?: "complete" | "edit";
   onClose: () => void;
   onConfirm: (payload: CompleteFollowUpTaskPayload) => void | Promise<void>;
+  onReopen?: () => void;
+  onDelete?: () => void;
 };
 
 type PersonLike = {
@@ -65,9 +69,13 @@ export default function CompleteFollowUpTaskModal({
   caseRow,
   visitorLabel,
   saving = false,
+  mode = "complete",
   onClose,
   onConfirm,
+  onReopen,
+  onDelete,
 }: Props) {
+  const isEdit = mode === "edit";
   const { user } = useAuth();
   const [completedDate, setCompletedDate] = useState(getLocalTodayDateString());
   const [completedById, setCompletedById] = useState("");
@@ -103,7 +111,10 @@ export default function CompleteFollowUpTaskModal({
         const [clusterResults, groupResult] = await Promise.all([
           Promise.all(
             clusterIds.map((id) =>
-              clustersApi.getById(id).then((res) => res.data).catch(() => null),
+              clustersApi
+                .getById(id)
+                .then((res) => res.data)
+                .catch(() => null),
             ),
           ),
           groupId != null && groupId !== ""
@@ -165,6 +176,7 @@ export default function CompleteFollowUpTaskModal({
 
     pushPerson(task?.assigned_to, "Assigned");
     pushPerson(caseRow?.assigned_to, "Assigned");
+    pushPerson(task?.completed_by, "Assigned");
 
     const clusterOpts: SelectOption[] = [];
     for (const person of clusterPeople) {
@@ -205,6 +217,7 @@ export default function CompleteFollowUpTaskModal({
     return options;
   }, [
     task?.assigned_to,
+    task?.completed_by,
     caseRow?.assigned_to,
     clusterPeople,
     groupPeople,
@@ -213,6 +226,24 @@ export default function CompleteFollowUpTaskModal({
 
   useEffect(() => {
     if (!open || !task) return;
+    if (isEdit) {
+      setCompletedDate(
+        (task.completed_date || "").slice(0, 10) || getLocalTodayDateString(),
+      );
+      setRemarks(task.notes || "");
+      const editId =
+        task.completed_by?.id != null
+          ? String(task.completed_by.id)
+          : task.assigned_to?.id != null
+            ? String(task.assigned_to.id)
+            : caseRow?.assigned_to?.id != null
+              ? String(caseRow.assigned_to.id)
+              : user?.id != null
+                ? String(user.id)
+                : "";
+      setCompletedById(editId);
+      return;
+    }
     setCompletedDate(getLocalTodayDateString());
     setRemarks("");
     const defaultId =
@@ -224,11 +255,24 @@ export default function CompleteFollowUpTaskModal({
             ? String(user.id)
             : "";
     setCompletedById(defaultId);
-  }, [open, task?.id, task?.assigned_to?.id, caseRow?.assigned_to?.id, user?.id]);
+  }, [
+    open,
+    isEdit,
+    task?.id,
+    task?.completed_date,
+    task?.notes,
+    task?.completed_by?.id,
+    task?.assigned_to?.id,
+    caseRow?.assigned_to?.id,
+    user?.id,
+  ]);
 
   useEffect(() => {
     if (!open || !task) return;
-    if (completedById && completerOptions.some((o) => o.value === completedById)) {
+    if (
+      completedById &&
+      completerOptions.some((o) => o.value === completedById)
+    ) {
       return;
     }
     const fallback =
@@ -258,7 +302,7 @@ export default function CompleteFollowUpTaskModal({
       onClose={() => {
         if (!saving) onClose();
       }}
-      title="Complete follow-up task"
+      title={isEdit ? "Edit completion" : "Complete follow-up task"}
       className="max-w-lg"
       closeOnOutsideClick={!saving}
     >
@@ -271,7 +315,7 @@ export default function CompleteFollowUpTaskModal({
           Due {task.due_date}
         </p>
 
-        {task.notes ? (
+        {!isEdit && task.notes ? (
           <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">
             <div className="mb-0.5 text-xs font-medium uppercase tracking-wide text-slate-500">
               Existing notes
@@ -306,7 +350,9 @@ export default function CompleteFollowUpTaskModal({
             loading={loadingMembers}
             options={completerOptions}
             placeholder="Select who completed this"
-            disabled={saving || (!loadingMembers && completerOptions.length === 0)}
+            disabled={
+              saving || (!loadingMembers && completerOptions.length === 0)
+            }
             triggerClassName="!h-auto py-2.5"
             maxHeight={280}
           />
@@ -314,7 +360,7 @@ export default function CompleteFollowUpTaskModal({
 
         <label className="block text-sm">
           <span className="mb-1 block font-medium text-slate-700">
-            Remarks{" "}
+            {isEdit ? "Notes" : "Remarks"}{" "}
             <span className="font-normal text-slate-500">(optional)</span>
           </span>
           <textarea
@@ -327,29 +373,58 @@ export default function CompleteFollowUpTaskModal({
           />
         </label>
 
-        <div className="flex flex-col-reverse gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:justify-end">
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={onClose}
-            disabled={saving}
-          >
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            disabled={!canSubmit}
-            onClick={() => {
-              if (!canSubmit) return;
-              void onConfirm({
-                completed_date: completedDate,
-                completed_by_id: completedById,
-                remarks: remarks.trim() || undefined,
-              });
-            }}
-          >
-            {saving ? "Saving…" : "Mark complete"}
-          </Button>
+        <div className="flex flex-col-reverse gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
+          {isEdit && (onReopen || onDelete) ? (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              {onReopen ? (
+                <button
+                  type="button"
+                  onClick={onReopen}
+                  disabled={saving}
+                  className="min-h-[44px] text-left text-sm font-medium text-slate-600 underline-offset-2 hover:text-slate-900 hover:underline disabled:cursor-not-allowed disabled:opacity-50 md:min-h-0"
+                >
+                  Reopen task
+                </button>
+              ) : null}
+              {onDelete ? (
+                <button
+                  type="button"
+                  onClick={onDelete}
+                  disabled={saving}
+                  className="min-h-[44px] text-left text-sm font-medium text-red-700 underline-offset-2 hover:text-red-900 hover:underline disabled:cursor-not-allowed disabled:opacity-50 md:min-h-0"
+                >
+                  Delete task
+                </button>
+              ) : null}
+            </div>
+          ) : (
+            <span className="hidden sm:block" />
+          )}
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={onClose}
+              disabled={saving}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={!canSubmit}
+              onClick={() => {
+                if (!canSubmit) return;
+                void onConfirm({
+                  completed_date: completedDate,
+                  completed_by_id: completedById,
+                  remarks: isEdit ? undefined : remarks.trim() || undefined,
+                  notes: isEdit ? remarks.trim() : undefined,
+                });
+              }}
+            >
+              {saving ? "Saving…" : isEdit ? "Save changes" : "Mark complete"}
+            </Button>
+          </div>
         </div>
       </div>
     </Modal>

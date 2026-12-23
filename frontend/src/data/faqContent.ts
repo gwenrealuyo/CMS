@@ -218,7 +218,7 @@ export const faqCategories: FaqCategory[] = [
         id: "my-visitors-follow-up",
         question: "How does My visitors follow-up work?",
         answer:
-          "Open Evangelism → My visitors. Members see their own invites and assignments. Coordinators can switch Scope to Mine, My groups / clusters, or Branch. Add tasks, then complete them as you follow up. The inviter, task assignee, and case assignee can complete a task; evangelism group coordinators, cluster coordinators and assistants, and cluster seniors can also complete tasks on cases they can see. Mark low priority pauses a case without closing it; Resume follow-up returns it to the active list. Needs attention appears after 14 quiet days.",
+          "Open Evangelism → My visitors. Members see their own invites and assignments. Coordinators can switch Scope to Mine, My groups / clusters, or Branch. Add tasks, then complete them as you follow up. The inviter, task assignee, and case assignee can complete a task; evangelism group coordinators, cluster coordinators and assistants, and cluster seniors can also complete tasks on cases they can see. After complete, the pencil opens Edit completion to correct the date, who completed it, and notes; Reopen task in that modal returns it to the open list. Delete task removes a mistaken task. Mark low priority pauses a case without closing it; Resume follow-up returns it to the active list. Needs attention appears after 14 quiet days.",
       },
       {
         id: "tally-followed-up",

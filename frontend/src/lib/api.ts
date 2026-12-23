@@ -2904,6 +2904,20 @@ export const evangelismApi = {
       `/evangelism/follow-up-tasks/${id}/complete/`,
       data || {}
     ),
+  updateTaskCompletion: (
+    id: number | string,
+    data: {
+      completed_date: string;
+      completed_by_id: number | string;
+      notes?: string;
+    }
+  ) =>
+    api.post<FollowUpTask>(
+      `/evangelism/follow-up-tasks/${id}/update_completion/`,
+      data
+    ),
+  reopenTask: (id: number | string) =>
+    api.post<FollowUpTask>(`/evangelism/follow-up-tasks/${id}/reopen/`, {}),
   getOverdueTasks: () =>
     api.get<FollowUpTask[]>("/evangelism/follow-up-tasks/overdue/"),
 

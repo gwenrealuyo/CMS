@@ -684,6 +684,98 @@ class VisitorFollowUpWorkflowTests(APITestCase):
         self.assertEqual(rejected.status_code, 400, rejected.data)
         self.assertIn("completed_date", rejected.data)
 
+    def test_update_completion_and_reopen_completed_task(self):
+        prospect = self._invite_prospect()
+        case = VisitorFollowUpCase.objects.get(prospect=prospect)
+        self.client.force_authenticate(self.inviter)
+        created = self.client.post(
+            TASKS_URL,
+            {
+                "prospect_id": prospect.id,
+                "task_type": "PHONE_CALL",
+                "due_date": str(church_today_safe() + timedelta(days=1)),
+                "status": "PENDING",
+                "priority": "MEDIUM",
+                "notes": "Initial plan",
+            },
+            format="json",
+        )
+        self.assertEqual(created.status_code, 201, created.data)
+        task_id = created.data["id"]
+        done = self.client.post(
+            f"{TASKS_URL}{task_id}/complete/",
+            {
+                "completed_date": str(church_today_safe()),
+                "completed_by_id": self.inviter.id,
+                "remarks": "Reached by phone",
+            },
+            format="json",
+        )
+        self.assertEqual(done.status_code, 200, done.data)
+        again = self.client.post(f"{TASKS_URL}{task_id}/complete/")
+        self.assertEqual(again.status_code, 400, again.data)
+
+        corrected_on = church_today_safe() - timedelta(days=1)
+        edited = self.client.post(
+            f"{TASKS_URL}{task_id}/update_completion/",
+            {
+                "completed_date": str(corrected_on),
+                "completed_by_id": self.other.id,
+                "notes": "Corrected outcome",
+            },
+            format="json",
+        )
+        self.assertEqual(edited.status_code, 200, edited.data)
+        self.assertEqual(edited.data["status"], "COMPLETED")
+        self.assertEqual(edited.data["completed_date"], str(corrected_on))
+        self.assertEqual(edited.data["completed_by"]["id"], self.other.id)
+        self.assertEqual(edited.data["notes"], "Corrected outcome")
+        self.assertEqual(edited.data["task_type"], "PHONE_CALL")
+        self.assertEqual(
+            edited.data["due_date"],
+            str(church_today_safe() + timedelta(days=1)),
+        )
+
+        reopened = self.client.post(f"{TASKS_URL}{task_id}/reopen/")
+        self.assertEqual(reopened.status_code, 200, reopened.data)
+        self.assertEqual(reopened.data["status"], "PENDING")
+        self.assertIsNone(reopened.data["completed_date"])
+        self.assertIsNone(reopened.data["completed_by"])
+        self.assertEqual(reopened.data["notes"], "Corrected outcome")
+        case.refresh_from_db()
+        self.assertEqual(
+            case.case_status, VisitorFollowUpCase.CaseStatus.IN_PROGRESS
+        )
+
+    def test_delete_open_task_returns_case_to_open(self):
+        prospect = self._invite_prospect()
+        case = VisitorFollowUpCase.objects.get(prospect=prospect)
+        self.client.force_authenticate(self.inviter)
+        created = self.client.post(
+            TASKS_URL,
+            {
+                "prospect_id": prospect.id,
+                "task_type": "PHONE_CALL",
+                "due_date": str(church_today_safe() + timedelta(days=1)),
+                "status": "PENDING",
+                "priority": "MEDIUM",
+            },
+            format="json",
+        )
+        self.assertEqual(created.status_code, 201, created.data)
+        case.refresh_from_db()
+        self.assertEqual(
+            case.case_status, VisitorFollowUpCase.CaseStatus.IN_PROGRESS
+        )
+
+        deleted = self.client.delete(f"{TASKS_URL}{created.data['id']}/")
+        self.assertEqual(deleted.status_code, 204, deleted.data)
+        self.assertFalse(
+            FollowUpTask.objects.filter(pk=created.data["id"]).exists()
+        )
+        case.refresh_from_db()
+        self.assertEqual(case.case_status, VisitorFollowUpCase.CaseStatus.OPEN)
+
     def test_task_create_opens_missing_case_for_orphan_prospect(self):
         """Tasks must open a My Visitors case when none exists yet."""
         prospect = Prospect.objects.create(
@@ -1103,6 +1195,55 @@ class VisitorFollowUpCoordinatorCompleteTests(APITestCase):
         _, _, task = self._prospect_with_task(inviter_cluster=self.cluster)
         denied = self._complete_as(self.other, task)
         self.assertEqual(denied.status_code, 404, denied.data)
+
+    def test_cluster_coordinator_can_edit_and_reopen_cluster_task(self):
+        _, _, task = self._prospect_with_task(inviter_cluster=self.cluster)
+        done = self._complete_as(self.inviter, task)
+        self.assertEqual(done.status_code, 200, done.data)
+
+        self.client.force_authenticate(self.cluster_coord)
+        edited = self.client.post(
+            f"{TASKS_URL}{task.id}/update_completion/",
+            {
+                "completed_date": str(church_today_safe()),
+                "completed_by_id": self.cluster_coord.id,
+                "notes": "Coordinator correction",
+            },
+            format="json",
+        )
+        self.assertEqual(edited.status_code, 200, edited.data)
+        self.assertEqual(edited.data["completed_by"]["id"], self.cluster_coord.id)
+
+        reopened = self.client.post(f"{TASKS_URL}{task.id}/reopen/")
+        self.assertEqual(reopened.status_code, 200, reopened.data)
+        self.assertEqual(reopened.data["status"], "PENDING")
+
+    def test_unrelated_member_cannot_edit_or_reopen_task(self):
+        _, _, task = self._prospect_with_task(inviter_cluster=self.cluster)
+        done = self._complete_as(self.inviter, task)
+        self.assertEqual(done.status_code, 200, done.data)
+
+        self.client.force_authenticate(self.other)
+        edited = self.client.post(
+            f"{TASKS_URL}{task.id}/update_completion/",
+            {
+                "completed_date": str(church_today_safe()),
+                "completed_by_id": self.other.id,
+            },
+            format="json",
+        )
+        self.assertEqual(edited.status_code, 404, edited.data)
+        reopened = self.client.post(f"{TASKS_URL}{task.id}/reopen/")
+        self.assertEqual(reopened.status_code, 404, reopened.data)
+        deleted = self.client.delete(f"{TASKS_URL}{task.id}/")
+        self.assertEqual(deleted.status_code, 404, deleted.data)
+
+    def test_cluster_coordinator_can_delete_cluster_task(self):
+        _, _, task = self._prospect_with_task(inviter_cluster=self.cluster)
+        self.client.force_authenticate(self.cluster_coord)
+        deleted = self.client.delete(f"{TASKS_URL}{task.id}/")
+        self.assertEqual(deleted.status_code, 204, deleted.data)
+        self.assertFalse(FollowUpTask.objects.filter(pk=task.id).exists())
 
 
 def church_today_safe():

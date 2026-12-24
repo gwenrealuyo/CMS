@@ -3,7 +3,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, type MouseEvent } from "react";
 import { useSidebar } from "./SidebarContext";
 import { useAuth } from "@/src/contexts/AuthContext";
 import { moduleSettingsApi } from "@/src/lib/api";
@@ -78,6 +78,18 @@ const moduleByNavName: Record<string, ModuleType> = {
 function getPathFromHref(href: string): string {
   const noQuery = href.split("?")[0] ?? href;
   return (noQuery.split("#")[0] ?? noQuery) || "/";
+}
+
+/** Client Link navigation stalls while Lessons is mounted; leave with a full load. */
+function leaveLessonsWithFullLoad(
+  event: MouseEvent<HTMLAnchorElement>,
+  href: string,
+  pathname: string,
+) {
+  if (!pathname.startsWith("/lessons")) return;
+  if (getPathFromHref(href) === pathname) return;
+  event.preventDefault();
+  window.location.assign(href);
 }
 
 export default function Sidebar() {
@@ -288,7 +300,10 @@ export default function Sidebar() {
           <Link
             href={item.href}
             title={isCompact ? item.name : undefined}
-            onClick={closeMobile}
+            onClick={(event) => {
+              closeMobile();
+              leaveLessonsWithFullLoad(event, item.href, pathname);
+            }}
             className={`flex items-center px-3 py-3 rounded-lg transition-colors min-h-[44px] ${
               isActive
                 ? "bg-blue-50 text-blue-700 border-l-2 border-primary"
@@ -312,7 +327,10 @@ export default function Sidebar() {
                 <Link
                   key={child.name}
                   href={child.href}
-                  onClick={closeMobile}
+                  onClick={(event) => {
+                    closeMobile();
+                    leaveLessonsWithFullLoad(event, child.href, pathname);
+                  }}
                   className={`flex items-center px-3 py-2 rounded-lg transition-colors min-h-[44px] ${
                     isChildActive
                       ? "bg-blue-50 text-blue-700"
@@ -362,12 +380,18 @@ export default function Sidebar() {
           {isCompact ? (
             <AppLogo
               href="/dashboard"
+              onClick={(event) =>
+                leaveLessonsWithFullLoad(event, "/dashboard", pathname)
+              }
               className="justify-center"
               imageClassName="h-8 w-auto object-contain"
             />
           ) : (
             <AppLogo
               href="/dashboard"
+              onClick={(event) =>
+                leaveLessonsWithFullLoad(event, "/dashboard", pathname)
+              }
               showWordmark
               className="flex-1"
               imageClassName="h-8 w-auto object-contain"
@@ -414,7 +438,10 @@ export default function Sidebar() {
             href="/help"
             title="Help"
             aria-label="Help and feature guides"
-            onClick={closeMobile}
+            onClick={(event) => {
+              closeMobile();
+              leaveLessonsWithFullLoad(event, "/help", pathname);
+            }}
             className={`flex items-center justify-center rounded-lg p-2 min-h-[44px] transition-colors ${
               pathname === "/help" || pathname === "/faq"
                 ? "bg-blue-50 text-blue-700"
@@ -426,7 +453,10 @@ export default function Sidebar() {
         ) : (
           <Link
             href="/help"
-            onClick={closeMobile}
+            onClick={(event) => {
+              closeMobile();
+              leaveLessonsWithFullLoad(event, "/help", pathname);
+            }}
             className={`block rounded-lg p-3 transition-colors ${
               pathname === "/help" || pathname === "/faq"
                 ? "bg-blue-50 text-blue-700"

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { MouseEventHandler } from "react";
 
 const LOGO_SRC = "/logo.svg";
 
@@ -8,6 +9,7 @@ interface AppLogoProps {
   showWordmark?: boolean;
   wordmarkClassName?: string;
   href?: string;
+  onClick?: MouseEventHandler<HTMLAnchorElement>;
 }
 
 export default function AppLogo({
@@ -16,6 +18,7 @@ export default function AppLogo({
   showWordmark = false,
   wordmarkClassName = "text-xl font-bold text-primary leading-tight",
   href,
+  onClick,
 }: AppLogoProps) {
   const content = (
     <div className={`flex items-center gap-2 min-w-0 ${className}`}>
@@ -32,7 +35,11 @@ export default function AppLogo({
 
   if (href) {
     return (
-      <Link href={href} className="flex-1 hover:opacity-90 transition-opacity">
+      <Link
+        href={href}
+        onClick={onClick}
+        className="flex-1 hover:opacity-90 transition-opacity"
+      >
         {content}
       </Link>
     );

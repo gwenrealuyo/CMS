@@ -939,11 +939,7 @@ export default function LessonsPageView({
             className={activeContentTab === "sessions" ? "space-y-6" : "hidden"}
           >
             <SessionReportsSection
-              lessonChoices={activeLatestLessons.map((lesson) => ({
-                id: lesson.id,
-                first_name: lesson.title,
-                username: lesson.title,
-              }))}
+              lessonChoices={activeLatestLessons}
               sessionReports={sessionReports}
               sessionReportsLoading={sessionReportsLoading}
               sessionReportsError={sessionReportsError}

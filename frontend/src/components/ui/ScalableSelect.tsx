@@ -25,6 +25,8 @@ export interface SelectOption {
   nickname?: string | null;
   /** Legal first name — kept searchable when the label shows nickname. */
   firstName?: string | null;
+  /** Extra search haystack (e.g. full lesson title when the label is short). */
+  searchText?: string | null;
   /** When set, renders a small Cluster vs Group badge (distinct styling). */
   typeLabel?: "cluster" | "group";
   /** Compact Bible Sharers marker (icon-only chip). */
@@ -39,13 +41,16 @@ function ClusterCodeChip({ option }: { option: SelectOption }) {
   if (!option.clusterCode) return null;
   if (option.clusterCode === "NO CLUSTER") {
     return (
-      <span className="chip-red-sm shrink-0">NO CLUSTER</span>
+      <span className="chip-red-sm max-w-[11rem] shrink truncate" title="NO CLUSTER">
+        NO CLUSTER
+      </span>
     );
   }
   return (
     <span
-      className="inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[10px] font-semibold"
+      className="inline-flex max-w-[11rem] shrink items-center truncate rounded-full px-2 py-0.5 text-[10px] font-semibold"
       style={getClusterCodeBadgeStyle(option.clusterBranchId)}
+      title={option.clusterCode}
     >
       {option.clusterCode}
     </span>
@@ -132,6 +137,7 @@ export default function ScalableSelect({
         option.memberId,
         option.nickname,
         option.firstName,
+        option.searchText,
         option.clusterCode,
         option.branchCode,
         option.roleLabel,
@@ -220,8 +226,9 @@ export default function ScalableSelect({
   const updateDropdownPosition = () => {
     if (triggerRef.current) {
       const rect = triggerRef.current.getBoundingClientRect();
-      const width = Math.max(rect.width, menuMinWidth ?? 0);
       const margin = 8;
+      const maxWidth = Math.max(120, window.innerWidth - margin * 2);
+      const width = Math.min(Math.max(rect.width, menuMinWidth ?? 0), maxWidth);
       let left = rect.left;
       if (left + width > window.innerWidth - margin) {
         left = Math.max(margin, window.innerWidth - width - margin);
@@ -379,7 +386,9 @@ export default function ScalableSelect({
                 ) : null}
               </span>
             )}
-            <span className="truncate">{option.label}</span>
+            <span className="min-w-[min(100%,8rem)] max-w-full truncate">
+              {option.label}
+            </span>
             {option.roleLabel && (
               <span
                 className={`inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${

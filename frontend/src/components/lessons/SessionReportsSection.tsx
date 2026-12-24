@@ -5,17 +5,18 @@ import ViewModeToggle from "@/src/components/ui/ViewModeToggle";
 import ErrorMessage from "@/src/components/ui/ErrorMessage";
 import LoadingSpinner from "@/src/components/ui/LoadingSpinner";
 import Pagination from "@/src/components/ui/Pagination";
-import SearchableSelect from "@/src/components/ui/SearchableSelect";
+import ScalableSelect from "@/src/components/ui/ScalableSelect";
 import {
   hasNonDefaultSessionDateFilters,
   SessionFilterValues,
 } from "@/src/lib/lessonsUtils";
-import { LessonSessionReport } from "@/src/types/lesson";
+import { Lesson, LessonSessionReport } from "@/src/types/lesson";
 import {
   compareSessionReportsByStartThenLessonOrder,
   formatSessionTopicLabel,
 } from "@/src/lib/sessionTopic";
 import { formatPersonName } from "@/src/lib/name";
+import { personDropdownChips } from "@/src/lib/peopleSelectors";
 import {
   formatPersonClusterLabel,
   formatPersonStatusLabel,
@@ -39,7 +40,23 @@ export type LessonPersonLike = {
   suffix?: string;
   nickname?: string;
   username: string;
+  role?: string | null;
+  status?: string | null;
+  cluster_codes?: string[] | null;
+  member_id?: string | null;
+  branch?: number | null;
 };
+
+const FILTER_LABEL_CLASS =
+  "block text-xs font-semibold uppercase tracking-wide text-gray-600";
+const COMPACT_FILTER_SELECT_CLASS =
+  "box-border h-10 w-full rounded-md border border-gray-300 bg-white px-2 text-base md:text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-ring";
+const PEOPLE_MENU_MIN_WIDTH = 420;
+const LESSON_MENU_MIN_WIDTH = 280;
+
+function lessonFilterLabel(lesson: Lesson): string {
+  return lesson.short_title?.trim() || lesson.title;
+}
 
 const DEFAULT_SESSION_ITEMS_PER_PAGE = 10;
 type SessionReportsViewMode = "cards" | "table";
@@ -225,7 +242,7 @@ type StudentReportGroup = {
 };
 
 interface SessionReportsSectionProps {
-  lessonChoices: LessonPersonLike[];
+  lessonChoices: Lesson[];
   sessionReports: LessonSessionReport[];
   sessionReportsLoading: boolean;
   sessionReportsError: string | null;
@@ -297,21 +314,73 @@ export default function SessionReportsSection({
   serverPagination,
 }: SessionReportsSectionProps) {
   const serverDriven = Boolean(serverPagination);
+  const lessonFilterOptions = useMemo(
+    () =>
+      lessonChoices.map((lesson) => ({
+        value: String(lesson.id),
+        label: lessonFilterLabel(lesson),
+        searchText: [lesson.short_title, lesson.title, lesson.code]
+          .map((part) => part?.trim())
+          .filter(Boolean)
+          .join(" "),
+      })),
+    [lessonChoices],
+  );
+
+  const teacherFilterOptions = useMemo(
+    () =>
+      teacherChoices
+        .map((teacher) => {
+          const chips = personDropdownChips(teacher);
+          return {
+            value: teacher.id != null ? String(teacher.id) : "",
+            label: formatPersonName(teacher),
+            nickname: teacher.nickname?.trim() || null,
+            firstName: teacher.first_name?.trim() || null,
+            roleLabel: chips.roleLabel,
+            roleClassName: chips.roleClassName,
+          };
+        })
+        .filter((option) => option.value),
+    [teacherChoices],
+  );
+
+  const studentFilterOptions = useMemo(
+    () =>
+      studentChoices
+        .map((student) => {
+          const chips = personDropdownChips(student);
+          return {
+            value: student.id != null ? String(student.id) : "",
+            label: formatPersonName(student),
+            nickname: student.nickname?.trim() || null,
+            firstName: student.first_name?.trim() || null,
+            memberId: student.member_id?.trim() || student.username || null,
+            statusLabel: student.status ? chips.statusLabel : null,
+            statusClassName: student.status ? chips.statusClassName : null,
+            clusterCode: chips.clusterCode,
+            clusterBranchId: chips.clusterBranchId,
+          };
+        })
+        .filter((option) => option.value),
+    [studentChoices],
+  );
+
   const monthOptions = useMemo(
     () => [
-      { value: "", label: "All months" },
-      { value: "1", label: "January" },
-      { value: "2", label: "February" },
-      { value: "3", label: "March" },
-      { value: "4", label: "April" },
+      { value: "", label: "All" },
+      { value: "1", label: "Jan" },
+      { value: "2", label: "Feb" },
+      { value: "3", label: "Mar" },
+      { value: "4", label: "Apr" },
       { value: "5", label: "May" },
-      { value: "6", label: "June" },
-      { value: "7", label: "July" },
-      { value: "8", label: "August" },
-      { value: "9", label: "September" },
-      { value: "10", label: "October" },
-      { value: "11", label: "November" },
-      { value: "12", label: "December" },
+      { value: "6", label: "Jun" },
+      { value: "7", label: "Jul" },
+      { value: "8", label: "Aug" },
+      { value: "9", label: "Sep" },
+      { value: "10", label: "Oct" },
+      { value: "11", label: "Nov" },
+      { value: "12", label: "Dec" },
     ],
     [],
   );
@@ -597,75 +666,95 @@ export default function SessionReportsSection({
 
         <div className="min-w-0 rounded-lg border border-gray-200 bg-gray-50 p-3">
           <div className="flex min-w-0 flex-col gap-3 xl:flex-row xl:items-end">
-            <div className="grid min-w-0 flex-1 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
-              <SearchableSelect
-                value={sessionFilterDraft.lessonId}
-                onChange={(value) => onFilterChange("lessonId", value)}
-                options={lessonChoices}
-                placeholder="Search lessons..."
-                label="Lesson"
-                emptyOptionLabel="All lessons"
-                emptyMessage="No lessons found"
-                controlClassName="h-10"
-              />
-              <SearchableSelect
-                value={sessionFilterDraft.teacherId}
-                onChange={(value) => onFilterChange("teacherId", value)}
-                options={teacherChoices}
-                placeholder="Search teachers..."
-                label="Teacher"
-                emptyOptionLabel="All teachers"
-                emptyMessage="No teachers found"
-                showEmptyOption={!lockedTeacherId}
-                disabled={Boolean(lockedTeacherId)}
-                controlClassName="h-10"
-              />
-              <SearchableSelect
-                value={sessionFilterDraft.studentId}
-                onChange={(value) => onFilterChange("studentId", value)}
-                options={studentChoices}
-                placeholder="Search students..."
-                label="Student"
-                emptyOptionLabel="All students"
-                emptyMessage="No students found"
-                controlClassName="h-10"
-              />
-              <div className="min-w-0 space-y-1">
-                <label className="block text-xs font-semibold uppercase tracking-wide text-gray-600">
-                  Month
-                </label>
-                <select
-                  className="box-border h-10 w-full rounded-md border border-gray-300 bg-white px-3 text-base md:text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-ring"
-                  value={sessionFilterDraft.month}
-                  onChange={(event) =>
-                    onFilterChange("month", event.target.value)
-                  }
-                >
-                  {monthOptions.map((month) => (
-                    <option key={month.value || "all"} value={month.value}>
-                      {month.label}
-                    </option>
-                  ))}
-                </select>
+            <div className="flex min-w-0 flex-1 flex-col gap-3 xl:flex-row xl:items-end">
+              <div className="grid min-w-0 flex-1 grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="min-w-0 space-y-1">
+                  <label className={FILTER_LABEL_CLASS}>Lesson</label>
+                  <ScalableSelect
+                    value={sessionFilterDraft.lessonId}
+                    onChange={(value) => onFilterChange("lessonId", value)}
+                    options={lessonFilterOptions}
+                    placeholder="All lessons"
+                    searchPlaceholder="Search lessons..."
+                    emptyMessage="No lessons found"
+                    triggerClassName="!h-10"
+                    menuMinWidth={LESSON_MENU_MIN_WIDTH}
+                    maxHeight={280}
+                    pinnedOption={{ value: "", label: "All lessons" }}
+                  />
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <label className={FILTER_LABEL_CLASS}>Teacher</label>
+                  <ScalableSelect
+                    value={sessionFilterDraft.teacherId}
+                    onChange={(value) => onFilterChange("teacherId", value)}
+                    options={teacherFilterOptions}
+                    placeholder="All teachers"
+                    searchPlaceholder="Search teachers..."
+                    emptyMessage="No teachers found"
+                    disabled={Boolean(lockedTeacherId)}
+                    triggerClassName="!h-10"
+                    menuMinWidth={PEOPLE_MENU_MIN_WIDTH}
+                    maxHeight={280}
+                    pinnedOption={
+                      lockedTeacherId
+                        ? undefined
+                        : { value: "", label: "All teachers" }
+                    }
+                  />
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <label className={FILTER_LABEL_CLASS}>Student</label>
+                  <ScalableSelect
+                    value={sessionFilterDraft.studentId}
+                    onChange={(value) => onFilterChange("studentId", value)}
+                    options={studentFilterOptions}
+                    placeholder="All students"
+                    searchPlaceholder="Search students..."
+                    emptyMessage="No students found"
+                    triggerClassName="!h-10"
+                    menuMinWidth={PEOPLE_MENU_MIN_WIDTH}
+                    maxHeight={280}
+                    pinnedOption={{ value: "", label: "All students" }}
+                  />
+                </div>
               </div>
-              <div className="min-w-0 space-y-1">
-                <label className="block text-xs font-semibold uppercase tracking-wide text-gray-600">
-                  Year
-                </label>
-                <select
-                  className="box-border h-10 w-full rounded-md border border-gray-300 bg-white px-3 text-base md:text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-ring"
-                  value={sessionFilterDraft.year}
-                  onChange={(event) =>
-                    onFilterChange("year", event.target.value)
-                  }
-                >
-                  <option value="">All years</option>
-                  {sessionYearOptions.map((year) => (
-                    <option key={year} value={year}>
-                      {year}
-                    </option>
-                  ))}
-                </select>
+              <div className="flex shrink-0 items-end gap-3">
+                <div className="w-[5.75rem] space-y-1">
+                  <label className={FILTER_LABEL_CLASS}>Month</label>
+                  <select
+                    className={COMPACT_FILTER_SELECT_CLASS}
+                    aria-label="Filter by month"
+                    value={sessionFilterDraft.month}
+                    onChange={(event) =>
+                      onFilterChange("month", event.target.value)
+                    }
+                  >
+                    {monthOptions.map((month) => (
+                      <option key={month.value || "all"} value={month.value}>
+                        {month.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="w-[5.25rem] space-y-1">
+                  <label className={FILTER_LABEL_CLASS}>Year</label>
+                  <select
+                    className={COMPACT_FILTER_SELECT_CLASS}
+                    aria-label="Filter by year"
+                    value={sessionFilterDraft.year}
+                    onChange={(event) =>
+                      onFilterChange("year", event.target.value)
+                    }
+                  >
+                    <option value="">All</option>
+                    {sessionYearOptions.map((year) => (
+                      <option key={year} value={year}>
+                        {year}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
             </div>
             <div className="flex w-full sm:justify-end xl:w-auto xl:shrink-0">
